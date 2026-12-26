@@ -316,7 +316,7 @@ export {
 export type {
   RelatedNode, RetractResult, SupersedeOptions, SupersedeResult, SleepSummary, BrainStatus,
 } from "./beliefs.js";
-export { SCHEMA_VERSION, migrateV19, migrateV29, migrateV30, migrateV31 } from "./db.js";
+export { SCHEMA_VERSION, migrateV19, migrateV29, migrateV30, migrateV31, migrateV32 } from "./db.js";
 // inner life (v29, mood ladder v30): functional motivation layer
 export {
   NEEDS, NEED_SPECS, NEED_START, REST_START, EVENT_KINDS, TRAIT_EFFECTS, innerConfig, innerLifeEnabled, readTraits, traitMods, rewardPredictionError, moodletIntensity,
@@ -334,6 +334,12 @@ export type {
   ContinuityConfig, WantResurfaceConfig, AwayConfig, WeatherConfig, BondsConfig, ImportWantsResult, DueWant, AwayInput, AwayResult,
   WeatherData, WeatherMoodlet, BondDirection, BondView, BondInput, BondResult, ContinuitySnapshot,
 } from "./inner-continuity.js";
+// inner life, self-waking (v32): wants that start a turn
+export {
+  selfWakeConfig, selfWakeOn, claimWake, finishWake, readWakeReply, wakeLine, addWakeNote, cancelWakeNote, signalWake,
+  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, MAX_WAKE_NOTES,
+} from "./inner-wake.js";
+export type { SelfWakeConfig, WakeOrder, WakeClaim, WakeSkip, WakeKind, WakeOutcome, FinishInput, FinishResult, WakeStatus, WakeNoteInput } from "./inner-wake.js";
 export type { Need, InnerEventKind, InnerLifeConfig, NeedState, Moodlet, Want, InnerSnapshot, InnerEventInput, WantInput, MoodRung, TraitResolution } from "./inner-life.js";
 export { buildStatusFooter } from "./context-assembly.js";
 export { parseBeliefArgs } from "./tools.js";

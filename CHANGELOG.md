@@ -2,6 +2,18 @@
 
 All notable changes to the Sharpwave TypeScript MCP server.
 
+## Unreleased
+
+### Self-waking (schema v32), off by default
+
+A want can now start a turn instead of waiting for one. Off unless `innerLife.selfWake` is `true` or has `"enabled": true`, and it needs a host that runs the pulse (`xanima-openclaw` does). Module `packages/core/src/inner-wake.ts`; settings and design in `docs/INNER-LIFE.md`, section "Self-waking".
+
+- `claimWake` / `finishWake` / `signalWake` / `pauseWakes` / `resumeWakes` / `wakeStatus` in `xanima-core`; the same as the tool `brain_wake` on `xanima-server`.
+- `brain_inner` gains `wake_me` and `unwake`, and `status` lists recent wakes when it is on.
+- Limits: 12 wakes per 24 hours for each agent not listed in `unlimited`; a rest period, a breaker after 3 failed turns in a row, and a stop switch for everyone. A turn cut off by a restart is not a failure.
+- Additive schema bump v32 (three new tables, empty while it is off).
+- Tests: `packages/core/test/inner-wake.test.ts`, `packages/server/test/self-wake.test.ts`.
+
 ## 0.8.0 (Xanima) - 2026-11-18
 
 Inner life: an optional motivation layer on top of memory (needs, dopamine, moodlets, a mood ladder, traits, wants), plus continuity for it (wants that come back, away notes, recent mood weather, bonds). Additive schema bumps v29, v30 and v31; nothing existing changes, and node / edge / episode counts never change on migration. Packages: `xanima-core` 0.8.0, `xanima` 0.8.0 (MCP server), `xanima-server` 0.8.0. Design doc: `docs/INNER-LIFE.md`.

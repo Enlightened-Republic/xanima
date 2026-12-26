@@ -157,6 +157,48 @@ With no weather to show, a second timely line may take that place. With `headerE
 | Weather | Written at each sleep, shown in the header. | Nothing. |
 | Bonds | Nothing happens until a bond exists. | Call `brain_inner bond` when two agents trade, help or clash. Pass the turn text so the header line can show. |
 
+## Self-waking (schema v32, off by default)
+
+Without this, a want shows up only when something else has already started a turn. With it, a strong enough want starts the turn. Module `packages/core/src/inner-wake.ts`.
+
+**It costs a model turn each time, so writing the block does not turn it on.** It needs `"enabled": true` (or `"selfWake": true`), and a host that runs the pulse.
+
+```json
+{ "innerLife": { "selfWake": { "enabled": true, "agents": ["moss"], "dailyMax": 12 } } }
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | Must be `true` for anything to happen. |
+| `agents` | everyone with the inner-life layer | Only these agents wake themselves. |
+| `dailyMax` | `12` | Wakes in any 24 hours, for each agent that is not in `unlimited`. |
+| `unlimited` | nobody | Agents with no daily cap. `"*"` is everyone. |
+| `restMinutes` | `30` | Rest after any wake. |
+| `sameWantHours` | `6` | The same want stays quiet this long after it woke them, and twice as long after "let it pass". |
+| `quietMinutes` | `10` | Never in the middle of a conversation. |
+| `maxFailures` | `3` | Failed turns in a row before that agent stops waking itself. |
+| `pulseSeconds` | `60` | Read by the host: how often it asks. |
+
+`unlimited` lifts only the daily cap. The rest period, the failure breaker and the stop switch apply to everyone.
+
+### What wakes someone
+
+A need wakes its owner when its discomfort crosses a line. A trait that favours the need lowers the line, being tired raises it, and a little randomness (15% either way, redrawn after each wake) keeps two agents from running like clockwork. `rest` never wakes anyone. A want they wrote down themselves pulls harder the longer it waits, up to two days. The check is arithmetic on the brain, with no model call.
+
+The turn starts with a short situation from the brain's own records, never from what other people said:
+
+> It's been 2 days since anything happened between you and Ines. You're lonely. One idea keeps coming back to you: paint the gate. Nobody asked you for anything. This came from you. What do you want to do, if anything? You can act on it, talk to someone, just think, or let it pass. If you let it pass, say so.
+
+### Wake me when
+
+`brain_inner wake_me {what, hours | at | on}` lets an agent ask to be woken later, by time or when something happens (`on: "Ines is back"`). `brain_inner unwake {note_id}` drops one. At most 20 wait at a time. These too respect the rest period, the cap and the stop switch.
+
+### What a host has to do
+
+Every minute or so, for each agent: `claimWake(agentId, cfg)`. When it returns a wake, start a turn with its `prompt`, then report back with `finishWake(agentId, cfg, wake.id, { ok, text, error })`. Pass `interrupted: true` with `ok: false` when the host itself was stopped or restarted under the turn, so it does not count as a failure. Call `signalWake(agentId, cfg, "Ines is back")` when something happens that a note may wait for. `pauseWakes` and `resumeWakes` are the stop switch. On `xanima-server` the same calls are the tool `brain_wake` (write scope, private brain only).
+
+A wake that is never reported back is written off after 30 minutes.
+
 ## Schema v29 (additive)
 
 The migration adds the tables `inner_state`, `inner_needs`, `inner_moodlets`, `inner_wants`, `inner_events` and `inner_incentives`. Nothing existing is altered. A brain's inner state starts on its first tick after migration and does not replay history from before that point. `brain_reset` clears these tables.
@@ -170,3 +212,7 @@ Two columns on `inner_state`: `mood_state` (default `okay`) and `mood_state_at`.
 Columns: `inner_wants.touched_at`, `last_surfaced_at`, `surface_count`; `inner_state.last_turn_at`, `away_from`, `away_seen_at`, `last_sleep_at`. New tables: `inner_away_notes`, `inner_weather`, `inner_bonds`, `inner_bond_events`. Nothing existing is altered. `brain_reset` clears the new tables.
 
 On a brain that already has open wants written by the agent, those wants no longer lapse, and the ones older than a day become due for a reminder. They come back one at a time, at most one every 6 hours.
+
+## Schema v32 (additive)
+
+New tables: `inner_wakes`, `inner_wake_notes`, `inner_wake_state`. Nothing existing is altered, and they stay empty while self-waking is off. `brain_reset` clears them. An older engine opens a v32 brain and ignores them.

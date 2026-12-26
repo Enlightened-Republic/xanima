@@ -42,6 +42,7 @@ import { getDb } from "./db.js";
 import { identityFields } from "./identity.js";
 import type { BrainConfig } from "./types.js";
 import { continuityTurn, continuitySleep, type WantResurfaceConfig, type AwayConfig, type WeatherConfig, type BondsConfig } from "./inner-continuity.js";
+import type { SelfWakeConfig } from "./inner-wake.js";
 
 // ─── catalog ─────────────────────────────────────────────────────────────────
 
@@ -243,10 +244,12 @@ export interface InnerLifeConfig {
   weather?: boolean | WeatherConfig;
   /** Bonds: one thread per person, with a direction derived from recent exchanges. */
   bonds?: boolean | BondsConfig;
+  /** Wants may start a turn (schema v32, inner-wake.ts). Off unless true or `enabled: true`: a wake costs a model turn. */
+  selfWake?: boolean | SelfWakeConfig;
 }
-// the continuity keys are resolved by continuityConfig (inner-continuity.ts), not here
+// the continuity keys are resolved by continuityConfig (inner-continuity.ts) and selfWake by selfWakeConfig (inner-wake.ts), not here
 type OptKeys = "traits" | "needRates" | "traitsByAgent" | "ownerSessionIds" | "ownerAllowFrom" | "episodeCueSkip" | "excludeAgents";
-type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds";
+type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake";
 export function innerConfig(cfg: Partial<BrainConfig> | undefined): Required<Omit<InnerLifeConfig, OptKeys | ContinuityKeys>> & Pick<InnerLifeConfig, OptKeys> {
   const raw = (cfg as { innerLife?: boolean | InnerLifeConfig } | undefined)?.innerLife;
   // Off unless asked for. `true` turns it on; so does an object (writing the block is opting in)

@@ -12,6 +12,7 @@ import { parseWhen, capLines, ago, DAY } from "./continuity-util.js";
 import { setTaskFrame, getTaskFrame, clearTaskFrame, listTaskFrames, DEFAULT_SESSION_KEY } from "./task-frame.js";
 import { buildNowContext, recentHandoffs } from "./now-context.js";
 import { innerLifeEnabled, innerEvent, addWant, resolveWant, innerTick, innerSnapshot, formatInnerHeader, formatInnerStatus, EVENT_KINDS, type InnerEventKind, type WantInput } from "./inner-life.js";
+import { addWakeNote, cancelWakeNote, wakeStatus, formatWakeStatus } from "./inner-wake.js";
 import { addWants, touchWant, innerAway, bondUpdate, bondRemove, continuitySnapshot, formatContinuityStatus } from "./inner-continuity.js";
 
 import {
@@ -218,9 +219,9 @@ Object.assign(CONTINUITY_TOOL_DEFS, {
     inputSchema: { type: "object", properties: { plan_id: { type: "string" }, goal_id: { type: "string" }, topic: { type: "string" }, since: WHEN } },
   },
   brain_inner: {
-    description: "Your inner life (functional states, not a claim of human feeling): needs that drain (social, fun, inspiration, rest, autonomy, competence, relatedness), moodlets with a reason and an expiry, dopamine as reward prediction error, traits, and wants. status shows it all; event logs something that happened (collab, hobby, novelty, rest, work, chosen, assigned, success, failure, praise, reward, fine, rejection, pain; optional expected 0..1 for a prediction error); want adds a want (what, why, cost, need); done / drop finishes one (liking 0..1 = how it actually went). wants adds a whole list at once (items; ones you already have open are skipped). A want you wrote does not expire: if you leave it untouched it comes back in your header now and then, less often each time; touch says you are still on it. away stores a short note about time away (hours, moved: two or three things that changed) as a faint memory. bond keeps a thread with one person: who, plus what happened between you (valence -1..1, default 0.5) and / or line, your one-line description of the bond; its direction (warming / steady / cooling) comes from the recent exchanges. Traits come from your identity field \"Traits\" (brain_identity).",
+    description: "Your inner life (functional states, not a claim of human feeling): needs that drain (social, fun, inspiration, rest, autonomy, competence, relatedness), moodlets with a reason and an expiry, dopamine as reward prediction error, traits, and wants. status shows it all; event logs something that happened (collab, hobby, novelty, rest, work, chosen, assigned, success, failure, praise, reward, fine, rejection, pain; optional expected 0..1 for a prediction error); want adds a want (what, why, cost, need); done / drop finishes one (liking 0..1 = how it actually went). wants adds a whole list at once (items; ones you already have open are skipped). A want you wrote does not expire: if you leave it untouched it comes back in your header now and then, less often each time; touch says you are still on it. away stores a short note about time away (hours, moved: two or three things that changed) as a faint memory. bond keeps a thread with one person: who, plus what happened between you (valence -1..1, default 0.5) and / or line, your one-line description of the bond; its direction (warming / steady / cooling) comes from the recent exchanges. wake_me asks to be woken later for something (what, plus hours from now, at a time, or on an event such as \"Rowan is back\"); unwake drops one. Traits come from your identity field \"Traits\" (brain_identity).",
     inputSchema: { type: "object", properties: {
-      action: { type: "string", enum: ["status", "event", "want", "wants", "done", "drop", "touch", "away", "bond"] },
+      action: { type: "string", enum: ["status", "event", "want", "wants", "done", "drop", "touch", "away", "bond", "wake_me", "unwake"] },
       kind: { type: "string", description: "event: what happened (collab | hobby | novelty | rest | work | chosen | assigned | success | failure | praise | reward | fine | rejection | pain)." },
       reason: { type: "string", description: "event: the reason, shown on the moodlet (e.g. \"shipped the walk clip\")." },
       intensity: { type: "number", description: "event: how strong (default 1)." },
@@ -234,7 +235,10 @@ Object.assign(CONTINUITY_TOOL_DEFS, {
       valence: { type: "number", description: "bond: how the exchange moved things, -1..1 (default 0.5, an ordinary good exchange)." },
       line: { type: "string", description: "bond: your running one-line description of the bond." },
       remove: { type: "boolean", description: "bond: forget this bond and its history." },
-      hours: { type: "number", description: "away: how long you were away. Omit to use the gap the brain measured since your last turn." },
+      at: { type: ["string", "number"], description: "wake_me: a time (ISO, or epoch ms)." },
+      on: { type: "string", description: "wake_me: an event to wait for, in a few words." },
+      note_id: { type: "string", description: "unwake: the note id (or a 6+ char prefix)." },
+      hours: { type: "number", description: "wake_me: hours from now. away: how long you were away. Omit to use the gap the brain measured since your last turn." },
       moved: { type: "array", items: { type: "string" }, description: "away: two or three short things that moved while you were gone. Omit (with no note) and the brain writes a minimal note from its own records." },
       cost: { type: "string", description: "want: cost, e.g. \"~1h\" or \"20 coins\"." },
       cost_hours: { type: "number", description: "want: rough time cost in hours." },
@@ -534,12 +538,22 @@ export function dispatchContinuityTool(
         const b = r.bond!;
         return ok(`${r.created ? "New bond" : "Bond"} · ${b.who}: ${b.direction} (${b.because})${b.line ? `. ${b.line}` : ""}${r.fed ? ` Relatedness ${r.fed > 0 ? "+" : "−"}${Math.abs(r.fed).toFixed(2)}.` : ""}`);
       }
-      if (action !== "status") return err("action must be status, event, want, wants, done, drop, touch, away or bond");
+      if (action === "wake_me") {
+        const at = typeof args["at"] === "string" ? Date.parse(args["at"]) : num("at");
+        const r = addWakeNote(agentId, config, { what: str(args["what"]) ?? "", inHours: num("hours"), ...(args["at"] !== undefined ? { at: at ?? NaN } : {}), on: str(args["on"]) }, t);
+        return r.ok ? ok(`You'll be woken ${r.dueAt ? `around ${new Date(r.dueAt).toISOString()}` : `when "${str(args["on"])}"`} [${r.id!.slice(0, 8)}].`) : err(r.error!);
+      }
+      if (action === "unwake") {
+        const r = cancelWakeNote(agentId, str(args["note_id"]) ?? "", t);
+        return r.ok ? ok(`Dropped: ${r.what}.`) : err(r.error!);
+      }
+      if (action !== "status") return err("action must be status, event, want, wants, done, drop, touch, away, bond, wake_me or unwake");
       innerTick(agentId, config, t);
       const s = innerSnapshot(agentId, config, t);
       if (!s) return ok("No inner state yet.");
       const cont = continuitySnapshot(agentId, config, t);
-      return ok(json ? JSON.stringify(cont ? { ...s, continuity: cont } : s, null, 2) : formatInnerStatus(s, cont ? formatContinuityStatus(cont, t) : []));
+      const wakes = wakeStatus(agentId, config, t);
+      return ok(json ? JSON.stringify({ ...s, ...(cont ? { continuity: cont } : {}), ...(wakes?.on ? { selfWake: wakes } : {}) }, null, 2) : formatInnerStatus(s, [...(cont ? formatContinuityStatus(cont, t) : []), ...formatWakeStatus(wakes, t)]));
     }
     case "brain_forget_impact": {
       const r = forgetImpact(agentId, { cluster: str(args["cluster"]), query: str(args["query"]) }, config, now ?? Date.now());

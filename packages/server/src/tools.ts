@@ -33,6 +33,7 @@ import {
   setFocus, readFocus, describeFocus, tickFocus, applyInjectionControls, injectionCategories,
   IDENTITY_TOOL_NAME, dispatchIdentityTool, identityConfig,
   innerTurnHeader,
+  dispatchWakeTool,
 } from "xanima-core";
 import { ROOM_SERVICE_TOOLS, ROOM_SERVICE_TOOL_NAMES, FOCUS_SERVICE_TOOL, callRoomTool, subscribedRoomItems, roomStatusLines, roomConflictText } from "./rooms-tools.js";
 import { join as joinPath } from "node:path";
@@ -100,6 +101,8 @@ function withProps(name: string, extra: Record<string, unknown>, drop: string[] 
 }
 
 export const TURN_CONTEXT_TOOL = "brain_turn_context";
+/** Host plumbing for self-waking (innerLife.selfWake): the plugin's pulse asks, starts the turn, and reports back. */
+export const WAKE_TOOL = "brain_wake";
 const CONTINUITY_READ_ONLY = new Set(CONTINUITY_READ_ONLY_TOOLS);
 
 /** Published tool list (order is stable). */
@@ -143,6 +146,20 @@ export const SERVICE_TOOLS = [
       ack_note_id: { type: "integer", description: "Mark this alignment note delivered (it was injected into a prompt that produced a real reply)." },
       ack_note_ids: { type: "array", items: { type: "integer" }, description: "Mark these offered notes delivered (alignment note + commitment nudge)." },
     } },
+  },
+  {
+    name: WAKE_TOOL,
+    description: "Plugin plumbing for self-waking (innerLife.selfWake, off by default): claim asks whether anything in your private brain is strong enough to wake for and returns the wake with its prompt, or why not; finish reports how that turn went (wake_id, ok, text or error); signal says something happened that a \"wake me when\" note may wait for; stop / start is this agent's switch; status lists the last wakes. JSON. Needs the write scope.",
+    inputSchema: { type: "object" as const, properties: {
+      action: { type: "string", enum: ["claim", "finish", "signal", "stop", "start", "status"] },
+      wake_id: { type: "string", description: "finish: the id claim returned." },
+      ok: { type: "boolean", description: "finish: the turn completed." },
+      text: { type: "string", description: "finish: the agent's reply (read only to tell acting from letting it pass)." },
+      error: { type: "string", description: "finish: why the turn failed." },
+      interrupted: { type: "boolean", description: "finish, with ok false: the host was stopped or restarted under the turn, so it does not count as a failure." },
+      event: { type: "string", description: "signal: what happened, in the words a note would use." },
+      reason: { type: "string", description: "stop: why." },
+    }, required: ["action"] },
   },
   {
     name: "brain_seed",
@@ -552,6 +569,15 @@ export async function callTool(ctx: ToolContext, name: string, rawArgs: Record<s
       if (!r) return err(`unknown tool: ${name}`);
       if (needsAdmin || name === "brain_export_soul") ctx.audit.append({ agentId: p.agentId, tool: name, brain, nodeId: null, outcome: r.isError ? "error" : "ok", detail: String(args["action"] ?? args["profile"] ?? args["mode"] ?? "") });
       return r.isError ? { text: r.text, isError: true } : ok(r.text);
+    }
+    if (name === WAKE_TOOL) {
+      if (!has(p, "write")) return err(`forbidden — ${name} needs the write scope`);
+      if (args["visibility"] === "shared") return err(`${name} works on your private brain only`);
+      const brain = ctx.brains.privateBrain(p.agentId);
+      const r = await ctx.brains.write(brain, () => dispatchWakeTool(brain, cfg, args));
+      const act = String(args["action"] ?? "");
+      if (act === "stop" || act === "start" || /"wake":\{/.test(r.text)) ctx.audit.append({ agentId: p.agentId, tool: name, brain, nodeId: null, outcome: "ok", detail: act });
+      return r.isError ? err(r.text) : ok(r.text);
     }
     if (CONTINUITY_TOOL_NAMES.includes(name) || name === TURN_CONTEXT_TOOL) {
       const needs: Scope = CONTINUITY_READ_ONLY.has(name) ? "read" : "write";

@@ -22,7 +22,7 @@ describe("inner continuity: schema v31", () => {
   it("adds the tables and columns and bumps the schema version", () => {
     const id = fresh();
     const db = getDb(id);
-    expect(SCHEMA_VERSION).toBe(31);
+    expect(SCHEMA_VERSION).toBe(32);
     for (const t of TABLES) expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(t)).toBeTruthy();
     const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name);
     expect(cols("inner_wants")).toEqual(expect.arrayContaining(["touched_at", "last_surfaced_at", "surface_count"]));
@@ -39,7 +39,7 @@ describe("inner continuity: schema v31", () => {
     db.exec("DELETE FROM schema_version; INSERT INTO schema_version VALUES (30);");
     closeDb(id);
     const db2 = getDb(id);
-    expect((db2.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(31);
+    expect((db2.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(32);
     expect((db2.prepare("SELECT COUNT(*) AS n FROM nodes WHERE id = 'n-keep'").get() as { n: number }).n).toBe(1);
     expect(db2.prepare("SELECT what, surface_count FROM inner_wants WHERE what = 'keep this want'").get()).toEqual({ what: "keep this want", surface_count: 0 });
     for (const t of TABLES) expect(db2.prepare("SELECT name FROM sqlite_master WHERE name=?").get(t)).toBeTruthy();
@@ -574,7 +574,7 @@ describe("inner continuity: header budget, off switches, tool", () => {
     expect(j.continuity.ownWants).toHaveLength(2);
     expect(j.continuity.awayNotes).toHaveLength(1);
     expect(call({ action: "bond", who: "Ines", remove: true }).text).toBe("Bond with Ines forgotten.");
-    expect(call({ action: "nonsense" }).text).toMatch(/action must be status, event, want, wants, done, drop, touch, away or bond/);
+    expect(call({ action: "nonsense" }).text).toMatch(/action must be status, event, want, wants, done, drop, touch, away, bond, wake_me or unwake/);
     closeDb(id);
   });
 });
