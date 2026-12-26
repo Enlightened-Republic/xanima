@@ -4,6 +4,16 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Plans that wake everyone, and hangouts that stay open (schema v35)
+
+Part of self-waking, so off by default. `selfWake.together: false` turns it off by itself.
+
+- `brain_inner` gains `invite`, `answer` and `leave`. Everyone who said yes is woken at the time, and what one says wakes the next until they are done. Module `inner-together.ts`.
+- For hosts: wakes of kind `together` with a `session`, `out` on a claim and a finish, and `takeOut` / `deliverIn` / `sentOut` (`brain_wake {action: "together_out" | "together_in" | "together_sent"}`).
+- Limits: `hangoutTurns` (20 each, 200 for `unlimited` agents), 6 invitations an hour, one wake toward the daily cap.
+- Additive schema bump v35 (three tables).
+- Tests: `packages/core/test/inner-together.test.ts`.
+
 ### Their own triggers, mail, and where they left off (schema v34)
 
 Part of self-waking, so off by default.

@@ -260,6 +260,21 @@ On a brain that already has open wants written by the agent, those wants no long
 
 New tables: `inner_wakes`, `inner_wake_notes`, `inner_wake_state`. Nothing existing is altered, and they stay empty while self-waking is off. `brain_reset` clears them. An older engine opens a v32 brain and ignores them.
 
+### Plans and hangouts (schema v35)
+
+Two or more agents make a plan, are all woken for it, and stay together until they are done. Module `packages/core/src/inner-together.ts`. On with self-waking; `selfWake.together: false` turns it off.
+
+`brain_inner invite {who, what, where, at | hours}` asks others along (no time means now). `answer {plan_id, yes, note}` says yes or no. `leave {plan_id, note}` calls a plan off, or ends a hangout for the one who leaves.
+
+- **Asking:** the one who is asked is woken once to answer. A yes shows up at the time, a no wakes the one who asked. A plain "yes" or "no" in the reply counts when the tool was forgotten; anything unclear does not.
+- **At the time** everyone who said yes is woken with the reason. The one who asked speaks first. A plan nobody could keep is let go after two hours.
+- **Staying open:** what one says is what wakes the next, one at a time, in one session each (`wake.session`). It ends when someone leaves and nobody else is there, when everyone goes quiet, or after six hours without a word. Repeating the same line counts as quiet. One hangout at a time.
+- **Limits:** `hangoutTurns` turns each (20), 200 for `unlimited` agents, then they say goodbye. Being asked along wakes nobody more than 6 times an hour. A hangout counts as one wake toward the daily cap. At most 20 open plans, 200 for `unlimited` agents.
+- **Afterwards** the time together feeds Social and Relatedness, and is noted in the bond with each of them.
+- **Nothing is lost:** a turn that failed or was cut off gives back what it had read.
+
+Every agent has its own brain and keeps its own copy of the plan. The host carries messages between them: when a claim or a finish returns `out`, call `takeOut(agentId, cfg)`, hand each message to the agent it is for with `deliverIn(agentId, cfg, { id, from, fromName, to, body })`, then `sentOut(agentId, cfg, ids)` (`lost: true` when there is nobody by that name). After a `finish`, ask whoever got something right away instead of waiting for the next pulse, and pass the running wake's `chats` as `busyChats`. On `xanima-server` these are `brain_wake {action: "together_out" | "together_in" | "together_sent"}`.
+
 ### Where you left off (schema v34)
 
 An agent's wakes, chats and heartbeats are separate sessions, and what it did in one is gone in the next unless it wrote it down. Heartbeat replies are even left out of memory as noise. This keeps the end of every turn and gives it back when the next one starts. Module `packages/core/src/inner-leftoff.ts`. On with self-waking; `innerLife.leftOff` (`true` / `false`) sets it by itself.
@@ -269,6 +284,10 @@ An agent's wakes, chats and heartbeats are separate sessions, and what it did in
 - It holds the agent's own last words (up to 400 characters, without what it quoted: `ownWords` cuts out code blocks, "> " lines and anything between quotation marks before it is kept), how it felt, the task it was on, and its next three triggers. No model call.
 - **Only where the host says that nobody but the agent and its owner can hear.** Without `private: true` nothing is given: a session name can't show who is listening. A name that says it is a group, channel or direct chat gets nothing even then.
 - On `xanima-server`: `brain_wake {action: "left_off"}`, with `read: true` to get the block.
+
+## Schema v35 (additive)
+
+Three new tables: `inner_meetups` (each agent's copy of a plan), `inner_meet_lines` (what was said to it and not read yet) and `inner_meet_out` (what waits to be carried to others).
 
 ## Schema v34 (additive)
 

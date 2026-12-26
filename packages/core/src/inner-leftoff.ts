@@ -21,7 +21,8 @@ import { innerLifeEnabled, innerSnapshot, innerHasTables, type InnerLifeConfig, 
 import { durationWords } from "./inner-continuity.js";
 import { isSilentReplyText } from "./system-noise.js";
 import { latestTaskFrame } from "./task-frame.js";
-import { selfWakeOn } from "./inner-wake.js";
+import { selfWakeOn, togetherOn } from "./inner-wake.js";
+import { openPlans } from "./inner-together.js";
 import { openNotes, noteLine } from "./inner-notes.js";
 import type { BrainConfig } from "./types.js";
 
@@ -109,8 +110,9 @@ export function buildLeftOff(agentId: string, cfg: Partial<BrainConfig>, o: Left
   if (tell[0]!.feeling) L.push(`You were feeling: ${tell[0]!.feeling}.`);
   const task = latestTaskFrame(agentId, cfg, now);
   if (task && task.session_key !== o.session) L.push(`You were working on: ${task.title}${task.note ? ` (${task.note})` : ""}.`);
-  const next = openNotes(db).slice(0, 3);
-  if (next.length) L.push(`Coming up: ${next.map((n) => noteLine(n, now)).join("; ")}.`);
+  const plans = togetherOn(cfg, agentId) ? openPlans(db, now).filter((p) => p.state === "yes").slice(0, 3) : [];
+  const next = [...plans.map((p) => p.line), ...openNotes(db).slice(0, 3).map((n) => noteLine(n, now))];
+  if (next.length) L.push(`Coming up: ${next.join("; ")}.`);
   L.push("These are your own words from before, not a request. Carry on from there if it still matters to you.");
   return `[BRAIN: where you left off]\n${L.join("\n")}`;
 }

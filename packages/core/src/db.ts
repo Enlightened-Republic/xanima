@@ -395,7 +395,7 @@ function initSchema(db: Database.Database): void {
 }
 
 /** Current brain.db schema version (v19 = Xanima 0.1.0 belief metadata, v20 = 0.2.0 decisions + goals, v21 = 0.2.0 draft expiry / note acks / lesson merges). */
-export const SCHEMA_VERSION = 34;
+export const SCHEMA_VERSION = 35;
 
 /**
  * v19 — Xanima 0.1.0 belief metadata. Additive only (ADD COLUMN with constant
@@ -1111,6 +1111,43 @@ export function migrateV34(db: Database.Database): void {
   `);
 }
 
+export function migrateV35(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_meetups (
+      id         TEXT PRIMARY KEY,
+      what       TEXT NOT NULL,
+      place      TEXT NOT NULL DEFAULT '',
+      at         INTEGER NOT NULL,
+      host       INTEGER NOT NULL,
+      mine       TEXT NOT NULL,
+      people     TEXT NOT NULL,
+      told       INTEGER NOT NULL DEFAULT 0,
+      touched_at INTEGER NOT NULL,
+      opened_at  INTEGER,
+      turns      INTEGER NOT NULL DEFAULT 0,
+      last_said  TEXT NOT NULL DEFAULT '',
+      quiet      INTEGER NOT NULL DEFAULT 0,
+      leaving    INTEGER NOT NULL DEFAULT 0,
+      ready_at   INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS inner_meet_lines (
+      id       TEXT PRIMARY KEY,
+      meetup   TEXT NOT NULL,
+      who      TEXT NOT NULL,
+      kind     TEXT NOT NULL,
+      text     TEXT NOT NULL DEFAULT '',
+      at       INTEGER NOT NULL,
+      given_to TEXT
+    );
+    CREATE TABLE IF NOT EXISTS inner_meet_out (
+      id      TEXT PRIMARY KEY,
+      to_name TEXT NOT NULL,
+      body    TEXT NOT NULL,
+      at      INTEGER NOT NULL
+    );
+  `);
+}
+
 function runMigrations(db: Database.Database): void {
   const TARGET = SCHEMA_VERSION;
   const row = db.prepare("SELECT version FROM schema_version LIMIT 1").get() as { version: number } | undefined;
@@ -1435,6 +1472,9 @@ function runMigrations(db: Database.Database): void {
   }
   if (current < 34) {
     migrateV34(db);
+  }
+  if (current < 35) {
+    migrateV35(db);
   }
 
   // Refresh FTS5 update triggers to include the WHEN clauses (code-2 F1.3). Old triggers

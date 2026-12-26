@@ -48,6 +48,14 @@ describe("brain_wake", () => {
       expect((await call(a, { action: "left_off", session: "s2", read: true, fresh: true, private: true })).text).toContain("The gate is half painted.");
       expect((await call(a, { action: "left_off", session: "s2", read: true, fresh: true })).text).toBe(""); // nobody vouched for it
       expect((await call(b, { action: "left_off", session: "s2", read: true, fresh: true, private: true })).text).toBe("");
+      expect((await tool(h.url, a, "brain_inner", { action: "invite", who: "B", what: "Movies", hours: 2 })).text).toMatch(/Asked B/);
+      const { messages } = await call(a, { action: "together_out" });
+      expect(messages).toHaveLength(1);
+      expect(await call(b, { action: "together_in", message: { id: messages[0].id, from: "a", fromName: "A", to: "B", body: messages[0].body } })).toEqual({ delivered: true });
+      await call(a, { action: "together_sent", ids: [messages[0].id] });
+      expect((await call(a, { action: "together_out" })).messages).toEqual([]);
+      expect(await call(b, { action: "together_in", message: "nonsense" })).toEqual({ delivered: false });
+      expect((await call(b, { action: "claim" })).wake.prompt).toMatch(/A asks you along: "Movies"/);
     } finally { await h.stop(); }
     const off = await startService({ brain: { innerLife: { selfWake: { enabled: true }, leftOff: false } } } as never);
     expect(JSON.parse((await tool(off.url, off.mint("b"), "brain_wake", { action: "left_off", session: "s1", text: "x" })).text)).toEqual({ saved: false });

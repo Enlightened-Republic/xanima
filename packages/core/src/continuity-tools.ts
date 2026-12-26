@@ -12,7 +12,7 @@ import { parseWhen, capLines, ago, DAY } from "./continuity-util.js";
 import { setTaskFrame, getTaskFrame, clearTaskFrame, listTaskFrames, DEFAULT_SESSION_KEY } from "./task-frame.js";
 import { buildNowContext, recentHandoffs } from "./now-context.js";
 import { innerLifeEnabled, innerEvent, addWant, resolveWant, innerTick, innerSnapshot, formatInnerHeader, formatInnerStatus, EVENT_KINDS, type InnerEventKind, type WantInput } from "./inner-life.js";
-import { addWakeNote, changeWakeNote, cancelWakeNote, wakeStatus, formatWakeStatus } from "./inner-wake.js";
+import { addWakeNote, changeWakeNote, cancelWakeNote, invite, answerInvite, leaveTogether, wakeStatus, formatWakeStatus } from "./inner-wake.js";
 import { addWants, touchWant, innerAway, bondUpdate, bondRemove, continuitySnapshot, formatContinuityStatus } from "./inner-continuity.js";
 
 import {
@@ -219,9 +219,9 @@ Object.assign(CONTINUITY_TOOL_DEFS, {
     inputSchema: { type: "object", properties: { plan_id: { type: "string" }, goal_id: { type: "string" }, topic: { type: "string" }, since: WHEN } },
   },
   brain_inner: {
-    description: "Your inner life (functional states, not a claim of human feeling): needs that drain (social, fun, inspiration, rest, autonomy, competence, relatedness), moodlets with a reason and an expiry, dopamine as reward prediction error, traits, and wants. status shows it all; event logs something that happened (collab, hobby, novelty, rest, work, chosen, assigned, success, failure, praise, reward, fine, rejection, pain; optional expected 0..1 for a prediction error); want adds a want (what, why, cost, need); done / drop finishes one (liking 0..1 = how it actually went). wants adds a whole list at once (items; ones you already have open are skipped). A want you wrote does not expire: if you leave it untouched it comes back in your header now and then, less often each time; touch says you are still on it. away stores a short note about time away (hours, moved: two or three things that changed) as a faint memory. bond keeps a thread with one person: who, plus what happened between you (valence -1..1, default 0.5) and / or line, your one-line description of the bond; its direction (warming / steady / cooling) comes from the recent exchanges. wake_me sets your own trigger, whenever you like: what you want to be woken for, plus when (hours from now, at a time, or on an event such as \"Rowan is home\"; an event with a time wakes you at whichever comes first), and every for a habit (\"day\", \"2 hours\", \"week\", or \"time\" for each time the event happens). With note_id it changes one you have; unwake drops one; status lists them. Traits come from your identity field \"Traits\" (brain_identity).",
+    description: "Your inner life (functional states, not a claim of human feeling): needs that drain (social, fun, inspiration, rest, autonomy, competence, relatedness), moodlets with a reason and an expiry, dopamine as reward prediction error, traits, and wants. status shows it all; event logs something that happened (collab, hobby, novelty, rest, work, chosen, assigned, success, failure, praise, reward, fine, rejection, pain; optional expected 0..1 for a prediction error); want adds a want (what, why, cost, need); done / drop finishes one (liking 0..1 = how it actually went). wants adds a whole list at once (items; ones you already have open are skipped). A want you wrote does not expire: if you leave it untouched it comes back in your header now and then, less often each time; touch says you are still on it. away stores a short note about time away (hours, moved: two or three things that changed) as a faint memory. bond keeps a thread with one person: who, plus what happened between you (valence -1..1, default 0.5) and / or line, your one-line description of the bond; its direction (warming / steady / cooling) comes from the recent exchanges. wake_me sets your own trigger, whenever you like: what you want to be woken for, plus when (hours from now, at a time, or on an event such as \"Rowan is home\"; an event with a time wakes you at whichever comes first), and every for a habit (\"day\", \"2 hours\", \"week\", or \"time\" for each time the event happens). With note_id it changes one you have; unwake drops one; status lists them. invite asks others along (who, what, where, and at or hours; leave the time out for right now): they are woken to answer, and at the time you are all woken and spend it together, turn by turn, for as long as you like. answer says yes or no to an invitation (plan_id, yes, note); leave calls off a plan or ends a hangout for you (plan_id, note). Traits come from your identity field \"Traits\" (brain_identity).",
     inputSchema: { type: "object", properties: {
-      action: { type: "string", enum: ["status", "event", "want", "wants", "done", "drop", "touch", "away", "bond", "wake_me", "unwake"] },
+      action: { type: "string", enum: ["status", "event", "want", "wants", "done", "drop", "touch", "away", "bond", "wake_me", "unwake", "invite", "answer", "leave"] },
       kind: { type: "string", description: "event: what happened (collab | hobby | novelty | rest | work | chosen | assigned | success | failure | praise | reward | fine | rejection | pain)." },
       reason: { type: "string", description: "event: the reason, shown on the moodlet (e.g. \"shipped the walk clip\")." },
       intensity: { type: "number", description: "event: how strong (default 1)." },
@@ -231,15 +231,18 @@ Object.assign(CONTINUITY_TOOL_DEFS, {
       what: { type: "string", description: "want: what you want. bond: what happened between you, in one line." },
       why: { type: "string", description: "want: why. touch: a new why, if it changed." },
       items: { type: "array", description: "wants: the list. Each item is a string, or an object with what, why, cost, cost_hours, need, tags.", items: { type: ["string", "object"] } },
-      who: { type: "string", description: "bond: the person's name." },
+      who: { type: ["string", "array"], items: { type: "string" }, description: "bond: the person's name. invite: one name, or a list." },
+      where: { type: "string", description: "invite: the place." },
+      plan_id: { type: "string", description: "answer / leave: the plan, by id or a 6+ char prefix." },
+      yes: { type: "boolean", description: "answer: true to say yes, false to say no." },
       valence: { type: "number", description: "bond: how the exchange moved things, -1..1 (default 0.5, an ordinary good exchange)." },
       line: { type: "string", description: "bond: your running one-line description of the bond." },
       remove: { type: "boolean", description: "bond: forget this bond and its history." },
-      at: { type: ["string", "number"], description: "wake_me: a time (ISO, or epoch ms)." },
+      at: { type: ["string", "number"], description: "wake_me / invite: a time (ISO, or epoch ms)." },
       every: { type: "string", description: "wake_me: how often it comes back, with its unit: day, week, 2 hours, 90 minutes, or time (each time the event happens). once ends the habit." },
       on: { type: "string", description: "wake_me: an event to wait for, in a few words." },
       note_id: { type: "string", description: "wake_me: the note to change. unwake: the note to drop. The id or a 6+ char prefix." },
-      hours: { type: "number", description: "wake_me: hours from now. away: how long you were away. Omit to use the gap the brain measured since your last turn." },
+      hours: { type: "number", description: "wake_me / invite: hours from now. away: how long you were away. Omit to use the gap the brain measured since your last turn." },
       moved: { type: "array", items: { type: "string" }, description: "away: two or three short things that moved while you were gone. Omit (with no note) and the brain writes a minimal note from its own records." },
       cost: { type: "string", description: "want: cost, e.g. \"~1h\" or \"20 coins\"." },
       cost_hours: { type: "number", description: "want: rough time cost in hours." },
@@ -552,7 +555,22 @@ export function dispatchContinuityTool(
         const r = cancelWakeNote(agentId, str(args["note_id"]) ?? "", t);
         return r.ok ? ok(`Dropped: ${r.what}.`) : err(r.error!);
       }
-      if (action !== "status") return err("action must be status, event, want, wants, done, drop, touch, away, bond, wake_me or unwake");
+      if (action === "invite") {
+        const at = args["at"] !== undefined ? (typeof args["at"] === "string" ? Date.parse(args["at"]) : num("at") ?? NaN) : num("hours") !== undefined ? t + num("hours")! * 3_600_000 : undefined;
+        const who = Array.isArray(args["who"]) ? args["who"].map(String) : (str(args["who"]) ?? "").split(/,|\band\b/).map((s) => s.trim()).filter(Boolean);
+        const r = invite(agentId, config, { who, what: str(args["what"]) ?? "", ...(str(args["where"]) ? { place: str(args["where"])! } : {}), ...(at !== undefined ? { at } : {}) }, t);
+        return r.ok ? ok(`Asked ${r.people!.join(", ")}: ${r.what} [${r.id!.slice(0, 8)}]. You'll hear if someone says no. ${at === undefined ? "It starts as soon as someone says yes." : `You'll be woken around ${new Date(r.at!).toISOString()}, with everyone who said yes.`}`) : err(r.error!);
+      }
+      if (action === "answer") {
+        if (typeof args["yes"] !== "boolean") return err("yes (true or false) is required");
+        const r = answerInvite(agentId, config, { planId: str(args["plan_id"]) ?? "", yes: args["yes"], ...(str(args["note"]) ? { note: str(args["note"])! } : {}) }, t);
+        return r.ok ? ok(args["yes"] ? `You said yes to: ${r.what}. You'll be woken when it's time.` : `You said no to: ${r.what}.`) : err(r.error!);
+      }
+      if (action === "leave") {
+        const r = leaveTogether(agentId, config, str(args["plan_id"]) ?? "", str(args["note"]), t);
+        return r.ok ? ok(`You're out of: ${r.what}. If you're with them right now, what you say next is your goodbye.`) : err(r.error!);
+      }
+      if (action !== "status") return err("action must be status, event, want, wants, done, drop, touch, away, bond, wake_me, unwake, invite, answer or leave");
       innerTick(agentId, config, t);
       const s = innerSnapshot(agentId, config, t);
       if (!s) return ok("No inner state yet.");
