@@ -10,7 +10,7 @@ With self-waking on, a text, a group chat, an @ or a wall post can start a turn 
 
 - `recordContact` in `xanima-core`, `brain_wake {action: "contact"}` on `xanima-server`. An alert holds a kind, a sort of sender, a chat id and a count: no text and no name.
 - `claimWake` takes `{ busyChats }` and can return a wake of kind `contact`; `wakeStatus` lists what is waiting.
-- Limits: 3 wakes a day caused by visitors, for unlimited agents too; 20 messages an hour in one chat. The owner has neither, and gets past the daily cap.
+- Limits: 3 wakes a day caused by visitors, for unlimited agents too; 20 messages an hour in one chat, for agents that are not unlimited. The owner has neither, and gets past the daily cap.
 - Additive schema bump v33 (one new table, empty while it is off).
 - Tests: `packages/core/test/inner-contact.test.ts`, `packages/server/test/self-wake.test.ts`.
 

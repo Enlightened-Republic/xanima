@@ -117,8 +117,21 @@ describe("contact: limits", () => {
     expect(wake(id, cfg, T0 + 26 * MIN)!.prompt).toMatch(/a new text.*an @ on the feed/s);
   });
 
-  it("two citizens with no cap slow down after the hourly limit, and do not start again by themselves", () => {
-    const cfg = on({}, { unlimited: ["*"] }), a = start(cfg), b = start(cfg);
+  it("unlimited citizens talk as long as they like: no breather, even with chatTextsPerHour set", () => {
+    const cfg = on({ chatTextsPerHour: 5 }, { unlimited: ["*"] }), a = start(cfg), b = start(cfg);
+    let n = { a: 0, b: 0 }, woke = 0;
+    recordContact(a, cfg, text(++n.a), T0);
+    for (let t = T0; t < T0 + 10 * H; t += MIN) {
+      if (wake(a, cfg, t)?.kind === "contact") { woke++; recordContact(b, cfg, text(++n.b), t); }
+      if (wake(b, cfg, t)?.kind === "contact") { woke++; recordContact(a, cfg, text(++n.a), t); }
+    }
+    expect(woke).toBe(1200); // every minute, both of them, for ten hours
+    pauseWakes(a, "stopped by the owner", T0 + 10 * H);
+    expect(claimWake(a, cfg, T0 + 10 * H).skip).toBe("paused");
+  });
+
+  it("two citizens who are not unlimited slow down after the hourly limit, and do not start again by themselves", () => {
+    const cfg = on({}, { dailyMax: 1000 }), a = start(cfg), b = start(cfg);
     let n = { a: 0, b: 0 }, woke = 0, last = 0;
     recordContact(a, cfg, text(++n.a), T0);
     for (let t = T0; t < T0 + 10 * H; t += MIN) {
@@ -131,7 +144,7 @@ describe("contact: limits", () => {
   });
 
   it("chatTextsPerHour 0 means no breather", () => {
-    const cfg = on({ chatTextsPerHour: 0 }, { unlimited: ["*"] }), a = start(cfg);
+    const cfg = on({ chatTextsPerHour: 0 }, { dailyMax: 1000 }), a = start(cfg);
     let woke = 0;
     for (let i = 1; i <= 50; i++) { recordContact(a, cfg, text(i), T0 + i * MIN); if (wake(a, cfg, T0 + i * MIN)) woke++; }
     expect(woke).toBe(50);

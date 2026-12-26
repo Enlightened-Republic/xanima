@@ -141,8 +141,10 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     if (pauseRow(db).paused_at !== null) return no("paused");
     db.prepare("UPDATE inner_wakes SET status = 'lost', ended_at = ? WHERE status = 'started' AND at <= ?").run(now, now - LOST_MS);
     if (db.prepare("SELECT 1 FROM inner_wakes WHERE status = 'started'").get()) return no("already_awake");
-    const capped = !isUnlimited(c, agentId) && (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE at > ?").get(now - DAY) as { n: number }).n >= c.dailyMax;
-    const contact = contactOn(cfg, agentId) ? contactConfig(cfg) : null, busy = opts.busyChats ?? [];
+    const unlimited = isUnlimited(c, agentId), capped = !unlimited && (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE at > ?").get(now - DAY) as { n: number }).n >= c.dailyMax;
+    const limits = contactOn(cfg, agentId) ? contactConfig(cfg) : null, busy = opts.busyChats ?? [];
+    // Unlimited agents talk as long as they like. Only the visitor limit stays, since strangers cause those wakes.
+    const contact = limits && unlimited ? { ...limits, chatTextsPerHour: 0 } : limits;
     // Someone reaching out does not wait for the rest period, and has its own limits.
     const call = contact && pickContact(db, contact, now, capped, busy);
     if (call) return { wake: record(db, call, now) };

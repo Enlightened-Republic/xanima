@@ -11,7 +11,7 @@
  *     is something new; the same number never wakes anyone twice.
  *   - One wake covers everything that is waiting.
  *   - A visitor can wake an agent only a few times a day, unlimited or not. A chat that goes
- *     back and forth too long gets a breather. What is held back is mentioned in the next wake.
+ *     back and forth too long gets a breather, unless the agent is unlimited. What is held back is mentioned in the next wake.
  *   - The owner has no limit. The stop switch and the failure breaker apply to everything.
  *
  * OFF unless `innerLife.selfWake` is on and its `contact` is `true` or says `enabled: true`.
@@ -31,7 +31,7 @@ export interface ContactConfig {
   howToCheck?: { phone?: string; feed?: string };
   /** Wakes per rolling 24 h that visitors can cause, for every agent. Default 3. */
   visitorWakesPerDay?: number;
-  /** Messages received in one chat within an hour before new ones wait. 0 = no breather. Default 20. */
+  /** Messages received in one chat within an hour before new ones wait. 0 = no breather. Default 20. Agents in `unlimited` never have one. */
   chatTextsPerHour?: number;
   /** How long an @ or a wall post waits for others to join it. Default 3. */
   feedDelayMinutes?: number;

@@ -179,7 +179,7 @@ Without this, a want shows up only when something else has already started a tur
 | `maxFailures` | `3` | Failed turns in a row before that agent stops waking itself. |
 | `pulseSeconds` | `60` | Read by the host: how often it asks. |
 
-`unlimited` lifts only the daily cap. The rest period, the failure breaker and the stop switch apply to everyone.
+`unlimited` lifts the daily cap, and the hourly limit on chats (see Contact). The rest period, the failure breaker and the stop switch apply to everyone.
 
 ### What wakes someone
 
@@ -213,7 +213,7 @@ The other thing that wakes a person: someone reached out. With `selfWake.contact
 | `ownerName` | "your owner" | How the wake names the owner, the one sender it does name. |
 | `howToCheck.phone`, `.feed` | nothing | Added to the wake: how they look. |
 | `visitorWakesPerDay` | `3` | Wakes in 24 hours that visitors can cause for each agent, also the `unlimited` ones. |
-| `chatTextsPerHour` | `20` | Messages an agent receives in one chat in an hour before new ones wait. `0` is no limit. |
+| `chatTextsPerHour` | `20` | Messages an agent receives in one chat in an hour before new ones wait. `0` is no limit, and agents in `unlimited` never have one. |
 | `feedDelayMinutes` | `3` | How long an @ or a wall post waits, so several become one wake. |
 
 A host reports an alert with `recordContact(agentId, cfg, { kind, from, chat, count })`, or `brain_wake {action: "contact"}` on `xanima-server`:
