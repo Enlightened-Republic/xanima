@@ -8,7 +8,8 @@
  *
  *   - A time, an event, or an event with a last moment ("when Rowan is home, or at nine").
  *   - Habits: every so many minutes, hours, days or weeks, or every time the event happens.
- *   - Agents in `unlimited` keep as many as they like. Others have at most 20.
+ *   - At most 20 at a time, 200 for agents in `unlimited`, and no more than 6 note wakes an hour for
+ *     anyone: what is due beyond that waits its turn.
  */
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
@@ -18,6 +19,10 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 /** Two notes for the same thing this close together are one. */
 const SAME_TIME_MS = 10 * 60_000;
 export const MAX_WAKE_NOTES = 20;
+/** A sanity cap, not a budget: no agent has 200 things to be woken for. */
+export const MAX_WAKE_NOTES_UNLIMITED = 200;
+/** Notes skip the rest period, so this is what keeps a pile of them, or a very short habit, from filling every hour. */
+export const NOTE_WAKES_PER_HOUR = 6;
 const MAX_AHEAD = 365 * DAY;
 /** The shortest habit, in minutes. A floor for a typo, not a budget. */
 const SHORTEST = { unlimited: 5, others: 60 };
@@ -27,8 +32,8 @@ export interface WakeNoteInput {
   what: string;
   /** When: hours from now or a time (one of the two), and / or an event. With both, whichever comes first. */
   inHours?: number; at?: number; on?: string;
-  /** A habit: "day", "2 hours", "week", a number of hours, or "time" (each time the event happens). "once" ends one. */
-  every?: string | number;
+  /** A habit: "day", "2 hours", "week", or "time" (each time the event happens). "once" ends one. */
+  every?: string;
 }
 export type NoteResult = { ok: boolean; error?: string; id?: string; what?: string; dueAt?: number | null; on?: string | null; every?: string | null };
 
@@ -40,9 +45,8 @@ const noEnd = (s: string) => s.replace(/[.\s]+$/, "");
 export type Every = { unit: "minute" | "hour" | "day" | "week" | "time"; n: number };
 const SIZE = { minute: MIN, hour: HOUR, day: DAY, week: 7 * DAY } as const;
 const ONE_WORD: Record<string, Every["unit"]> = { hourly: "hour", daily: "day", weekly: "week", always: "time" };
-/** Null when it makes no sense. */
+/** Null when it makes no sense. A bare number does not: 90 could be minutes or hours. */
 export function parseEvery(v: unknown): Every | null {
-  if (typeof v === "number") return Number.isFinite(v) && v > 0 && v * HOUR <= MAX_AHEAD ? (Number.isInteger(v) ? { unit: "hour", n: v } : { unit: "minute", n: Math.max(1, Math.round(v * 60)) }) : null;
   const t = String(v ?? "").trim().toLowerCase();
   if (ONE_WORD[t]) return { unit: ONE_WORD[t]!, n: 1 };
   const m = /^(?:every |each )?(?:(\d{1,6}) ?)?(minute|min|hour|hr|h|day|week|time)s?$/.exec(t);
@@ -66,21 +70,27 @@ function nextDue(due: number, e: Every, now: number): number {
 
 const key = (s: string) => s.toLowerCase().replace(/['’]s\b/g, " is").replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const SMALL = new Set("a an the is are was were be been am has have had do does did when whenever once if that this it its to at in on of for and my me i you your just now again finally get gets got getting come comes came coming arrive arrives arrived arriving".split(" "));
-const AWAY = new Set("not no never isnt arent wasnt hasnt havent didnt doesnt wont cant leave leaves left leaving gone without".split(" "));
-const words = (s: string) => new Set(key(s).split(" ").filter((w) => w && !SMALL.has(w)).map((w) => w.replace(/(?:ing|ed|es|s)$/, (end) => (w.length - end.length >= 3 ? "" : end))));
+/** Not there, not yet, or not for sure. One of these on one side only makes it another event. */
+const AWAY = new Set("not no never isnt arent wasnt hasnt havent didnt doesnt wont cant leave leaves left leaving gone goes go going without away out off absent missing outside far almost nearly soon until before will would could should might may maybe wants want plans planning thinks tomorrow later".split(" "));
+/** Said or not, it is the same event. */
+const EXTRA = new Set("back again today tonight already safe safely finally early late here".split(" "));
+const words = (s: string) => key(s).split(" ").filter((w) => w && !SMALL.has(w));
+const stem = (w: string) => w.replace(/(?:ing|ed|es|s)$/, (end) => (w.length - end.length >= 3 ? "" : end));
 /**
  * "Rowan gets home" and "Rowan is home" are the same event. An agent words it one way and whoever
- * reports it another, so the words that carry meaning are compared: at least two shared, nothing in
- * the shorter one that the longer one lacks, and never across a "not" or a "left".
+ * reports it another, so the words that carry meaning are compared, in order. Anything more or
+ * less is another event ("Rowan's cat is home"), except a few words like "again" or "tonight" and
+ * a closing "from ..." that only one side has. Missing one is better than waking for the wrong thing.
  */
 export function sameEvent(a: string, b: string): boolean {
-  const ka = key(a), kb = key(b);
-  if (!ka || !kb) return false;
-  if (ka === kb) return true;
-  const negated = (k: string) => k.split(" ").some((w) => AWAY.has(w));
-  if (negated(ka) !== negated(kb)) return false;
-  const [short, long] = [words(a), words(b)].sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
-  return short.size >= 2 && [...short].every((w) => long.has(w));
+  if (!key(a) || !key(b)) return false;
+  if (key(a) === key(b)) return true;
+  const away = (s: string) => key(s).split(" ").filter((w) => AWAY.has(w)).join(" ");
+  if (away(a) !== away(b)) return false;
+  const forms = (s: string) => { const w = words(s); return [w, w.filter((x) => !EXTRA.has(x))].map((x) => x.map(stem)); };
+  const eq = (x: string, y: string) => forms(x).some((p, i) => p.length >= 2 && p.join(" ") === forms(y)[i]!.join(" "));
+  const from = / from .+$/i, short = (s: string) => s.replace(from, "");
+  return eq(a, b) || (from.test(a) !== from.test(b) && eq(short(a), short(b)));
 }
 
 // ─── set, change, drop ───────────────────────────────────────────────────────
@@ -96,6 +106,7 @@ function when(input: Omit<WakeNoteInput, "what">, unlimited: boolean, now: numbe
   if (due !== null && !(due > now && due <= now + MAX_AHEAD)) return { error: "that time has to be in the future, within a year" };
   if (input.every === undefined || isOnce(input.every)) return { due, on, every: null };
   const e = parseEvery(input.every);
+  if (!e && /^\s*\d+(?:\.\d+)?\s*$/.test(String(input.every))) return { error: `every needs a unit: "${String(input.every).trim()} minutes" or "${String(input.every).trim()} hours"` };
   if (!e) return { error: "every has to be something like day, week, 2 hours, 90 minutes, or time (each time the event happens)" };
   if (e.unit === "time" ? !on || due !== null : !!on) return { error: "every: time goes with an event, and the others go with a time" };
   const least = unlimited ? SHORTEST.unlimited : SHORTEST.others;
@@ -115,7 +126,8 @@ export function addNoteDb(db: Database.Database, input: WakeNoteInput, unlimited
     const same = openNotes(db).find((n) => plain(n.what) === plain(what) && n.every === w.every && (n.on_event === w.on || (!!n.on_event && !!w.on && sameEvent(n.on_event, w.on)))
       && (n.due_at === w.due || (n.due_at !== null && w.due !== null && Math.abs(n.due_at - w.due) <= SAME_TIME_MS)));
     if (same) return { ok: true, id: same.id, what: same.what, dueAt: same.due_at, on: same.on_event, every: same.every };
-    if (!unlimited && openNotes(db).length >= MAX_WAKE_NOTES) return { ok: false, error: `${MAX_WAKE_NOTES} notes are already waiting; drop one first (unwake)` };
+    const max = unlimited ? MAX_WAKE_NOTES_UNLIMITED : MAX_WAKE_NOTES;
+    if (openNotes(db).length >= max) return { ok: false, error: `${max} notes are already waiting; drop one first (unwake)` };
     const id = randomUUID();
     db.prepare("INSERT INTO inner_wake_notes (id, what, due_at, on_event, created_at, every) VALUES (?, ?, ?, ?, ?, ?)").run(id, what, w.due, w.on, now, w.every);
     return { ok: true, id, what, dueAt: w.due, on: w.on, every: w.every };

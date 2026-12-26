@@ -55,18 +55,41 @@ describe("their own triggers: habits", () => {
     expect(parseEvery("every 2 days")).toEqual({ unit: "day", n: 2 });
     expect(parseEvery("Weekly")).toEqual({ unit: "week", n: 1 });
     expect(parseEvery("90 minutes")).toEqual({ unit: "minute", n: 90 });
-    expect(parseEvery(6)).toEqual({ unit: "hour", n: 6 });
+    for (const bare of [6, 90, "90", "6 "]) expect(parseEvery(bare)).toBeNull(); // hours or minutes? say which
     expect(parseEvery("every time")).toEqual({ unit: "time", n: 1 });
     for (const bad of ["often", "0 days", "-1 hours", "", NaN, "1000000 days"]) expect(parseEvery(bad)).toBeNull();
     const id = start();
     expect(addWakeNote(id, on(), { what: "x", inHours: 1, every: "often" }, T0).error).toMatch(/every/);
+    expect(addWakeNote(id, FREE, { what: "x", inHours: 1, every: 90 as never }, T0).error).toMatch(/90 minutes.*90 hours/);
     expect(addWakeNote(id, on(), { what: "x", inHours: 1, every: "time" }, T0).ok).toBe(false); // each time of what?
     expect(addWakeNote(id, on(), { what: "x", on: "Rowan is home", every: "day" }, T0).ok).toBe(false);
   });
 });
 
 describe("their own triggers: free for the unlimited, bounded for others", () => {
-  it("no limit on how many an unlimited agent keeps; twenty for anyone else", () => {
+  it("a sanity cap of 200 even for the unlimited", () => {
+    const a = start(FREE);
+    for (let i = 0; i < 200; i++) expect(addWakeNote(a, FREE, { what: `n${i}`, inHours: 5 + i }, T0).ok).toBe(true);
+    expect(addWakeNote(a, FREE, { what: "one more", inHours: 5 }, T0).error).toMatch(/200/);
+  });
+
+  it("notes wake nobody more than six times an hour: the rest wait their turn, none is lost, and other wakes go on", () => {
+    const a = start(FREE); addWakeNote(a, FREE, { what: "again", inHours: 0.1, every: "5 minutes" }, T0);
+    const at = over(a, FREE, T0, T0 + 10 * H);
+    for (const t of at) expect(at.filter((x) => x > t - H && x <= t).length).toBeLessThanOrEqual(6);
+    expect(at.length).toBeGreaterThan(50);
+    const b = start(FREE); for (let i = 0; i < 9; i++) addWakeNote(b, FREE, { what: `thing ${i}`, inHours: 1 }, T0);
+    recordContact(b, FREE, { kind: "text", from: "owner", chat: "c", count: 1 }, T0 + 2 * H);
+    const got: string[] = []; for (let t = T0 + H; t < T0 + 4 * H; t += MIN) { const w = wake(b, FREE, t); if (w) got.push(w.reason); }
+    expect(got.filter((x) => /thing/.test(x)).sort()).toEqual([...Array(9).keys()].map((i) => `thing ${i}`));
+    const c = start(FREE); for (let i = 0; i < 9; i++) addWakeNote(c, FREE, { what: `thing ${i}`, inHours: 1 }, T0);
+    for (let i = 0; i < 6; i++) expect(wake(c, FREE, T0 + H + i)?.kind).toBe("note");
+    expect(wake(c, FREE, T0 + H + 7)).toBeNull();
+    recordContact(c, FREE, { kind: "text", from: "owner", chat: "c", count: 1 }, T0 + H + 8);
+    expect(wake(c, FREE, T0 + H + 9)?.kind).toBe("contact");
+  });
+
+  it("sixty is no problem for an unlimited agent; twenty is the limit for anyone else", () => {
     const a = start(FREE), b = start();
     for (let i = 0; i < 60; i++) expect(addWakeNote(a, FREE, { what: `n${i}`, inHours: 5 + i }, T0).ok).toBe(true);
     for (let i = 0; i < 20; i++) expect(addWakeNote(b, on(), { what: `n${i}`, inHours: 5 }, T0).ok).toBe(true);
@@ -122,8 +145,10 @@ describe("their own triggers: on time, and never lost", () => {
 });
 
 describe("their own triggers: the same event in other words", () => {
-  it.each([["Rowan is home", "Rowan got home"], ["when Rowan gets home", "Rowan arrived home"], ["Rowan texts me back", "Rowan texted"], ["the bakery opens", "The bakery has opened."], ["Rowan is back", "rowan's BACK!"]])("%s = %s", (a, b) => { expect(sameEvent(a, b)).toBe(true); expect(sameEvent(b, a)).toBe(true); });
-  it.each([["Rowan is home", "Fern is home"], ["Rowan is home", "Rowan left home"], ["Rowan is home", "Rowan is not home"], ["Rowan is home", "Rowan"], ["Rowan is home", ""], ["is it", "it is on"]])("%s is not %s", (a, b) => { expect(sameEvent(a, b)).toBe(false); });
+  it.each([["Rowan is home", "Rowan got home"], ["when Rowan gets home", "Rowan arrived home"], ["Rowan texts me back", "Rowan texted"], ["the bakery opens", "The bakery has opened."], ["Rowan is back", "rowan's BACK!"], ["Rowan gets home", "Rowan is home from work"], ["Rowan is home", "Rowan is home again tonight"]])("%s = %s", (a, b) => { expect(sameEvent(a, b)).toBe(true); expect(sameEvent(b, a)).toBe(true); });
+  it.each([["Rowan is home", "Fern is home"], ["Rowan is home", "Rowan left home"], ["Rowan is home", "Rowan is not home"], ["Rowan is home", "Rowan"], ["Rowan is home", ""], ["is it", "it is on"],
+    ["Rowan is home", "Rowan is away from home"], ["Rowan is home", "Rowan's cat is home"], ["Rowan is home", "Rowan is almost home"], ["Rowan is home", "Rowan will be home at six"], ["Rowan is home", "Rowan thinks Fern is home"],
+    ["Rowan texts Fern", "Fern texts Rowan"], ["a letter from Rowan arrives", "a letter from Fern arrives"], ["Rowan is home", "Rowan is home alone with Fern's dog"], ["Rowan is home", "Rowan is out, home is empty"]])("%s is not %s", (a, b) => { expect(sameEvent(a, b)).toBe(false); });
 });
 
 describe("their own triggers: change and drop through brain_inner", () => {

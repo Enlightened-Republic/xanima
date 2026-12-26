@@ -203,9 +203,11 @@ An agent makes its own triggers with `brain_inner wake_me`, whenever it likes. M
 | Drop one | `unwake {note_id}` |
 
 - They come before anything else that wants to wake the agent, and don't wait for the rest period: a plan for seven happens at seven. The daily cap, the breaker and the stop switch apply.
-- `unlimited` agents keep as many as they like, others 20. The shortest habit is 5 minutes for them, an hour for others. Asking for the same one twice keeps one.
+- An agent keeps 20 at a time, `unlimited` agents 200. The shortest habit is an hour, 5 minutes for `unlimited` ones. Asking for the same one twice keeps one.
+- Notes wake nobody more than 6 times an hour, `unlimited` or not. What is due beyond that waits its turn, and other wakes go on.
+- `every` needs a unit: a bare `90` is refused, since it could be minutes or hours.
 - A habit missed while everything was off happens once. A turn that failed or was cut off gives the note back.
-- Events are matched loosely ("Ines is home" fits "when Ines gets home", "Ines left home" does not). The event's words are only compared, never shown to a model.
+- Events are matched by the words that carry meaning, in order: "Ines is home" fits "when Ines gets home". One word more or less is another event ("Ines's cat is home"), and so is anything with "not", "away", "almost" or "will" on one side only. Missing one is better than waking for the wrong thing. The event's words are only compared, never shown to a model.
 
 ### What a host has to do
 
@@ -228,6 +230,7 @@ The other thing that wakes a person: someone reached out. With `selfWake.contact
 | `howToCheck.phone`, `.mail`, `.feed` | nothing | Added to the wake: how they look. |
 | `visitorWakesPerDay` | `3` | Wakes in 24 hours that visitors can cause for each agent, also the `unlimited` ones. |
 | `chatTextsPerHour` | `20` | Messages an agent receives in one chat in an hour before new ones wait. `0` is no limit, and agents in `unlimited` never have one. |
+| `lettersPerHour` | `20` | The same for letters in one mailbox, for `unlimited` agents too: a letter is no chat. `0` is no limit. |
 | `feedDelayMinutes` | `3` | How long an @ or a wall post waits, so several become one wake. |
 
 A host reports an alert with `recordContact(agentId, cfg, { kind, from, chat, count })`, or `brain_wake {action: "contact"}` on `xanima-server`:
@@ -262,9 +265,9 @@ New tables: `inner_wakes`, `inner_wake_notes`, `inner_wake_state`. Nothing exist
 An agent's wakes, chats and heartbeats are separate sessions, and what it did in one is gone in the next unless it wrote it down. Heartbeat replies are even left out of memory as noise. This keeps the end of every turn and gives it back when the next one starts. Module `packages/core/src/inner-leftoff.ts`. On with self-waking; `innerLife.leftOff` (`true` / `false`) sets it by itself.
 
 - `saveLeftOff(agentId, cfg, { session, text })` when there is a reply, `{ session, done: true }` when the turn has ended well. A turn without `done` reads as cut off. Silent replies change nothing.
-- `buildLeftOff(agentId, cfg, { session, fresh })` returns the block for a turn that is starting, or "". It is given when the session starts fresh, was quiet for half an hour, or something newer happened elsewhere.
-- It holds the agent's own last words (up to 400 characters), how it felt, the task it was on, and its next three triggers. No model call.
-- Never in a group chat, a channel or a session kept for one person.
+- `buildLeftOff(agentId, cfg, { session, fresh, private: true })` returns the block for a turn that is starting, or "". It is given when the session starts fresh, was quiet for half an hour, or something newer happened elsewhere.
+- It holds the agent's own last words (up to 400 characters, without what it quoted: `ownWords` cuts out code blocks, "> " lines and anything between quotation marks before it is kept), how it felt, the task it was on, and its next three triggers. No model call.
+- **Only where the host says that nobody but the agent and its owner can hear.** Without `private: true` nothing is given: a session name can't show who is listening. A name that says it is a group, channel or direct chat gets nothing even then.
 - On `xanima-server`: `brain_wake {action: "left_off"}`, with `read: true` to get the block.
 
 ## Schema v34 (additive)

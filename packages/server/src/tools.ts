@@ -159,6 +159,7 @@ export const SERVICE_TOOLS = [
       done: { type: "boolean", description: "left_off: the turn ended by itself." },
       read: { type: "boolean", description: "left_off: return the \"where you left off\" block for a turn that is starting, instead of saving." },
       fresh: { type: "boolean", description: "left_off with read: the conversation starts with nothing in view." },
+      private: { type: "boolean", description: "left_off with read: nobody but the agent and its owner can hear this conversation. Without true, nothing is returned." },
       error: { type: "string", description: "finish: why the turn failed." },
       interrupted: { type: "boolean", description: "finish, with ok false: the host was stopped or restarted under the turn, so it does not count as a failure." },
       event: { type: "string", description: "signal: what happened, in the words a note would use." },

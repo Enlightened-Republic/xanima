@@ -119,6 +119,19 @@ describe("contact: mail", () => {
 });
 
 describe("contact: limits", () => {
+  it("letters have an hourly breather too, for unlimited agents as well, counted as letters whatever number the host counts with; the owner's always get through", () => {
+    for (const unlimited of [[], ["*"]]) {
+      const id = start(), cfg = on({}, { unlimited, dailyMax: 1000 }), at = (t: number, o: object = {}) => text(t, { kind: "mail", chat: "mailbox", ...o });
+      let woke = 0;
+      for (let i = 0; i < 50; i++) { const t = T0 + i * MIN; recordContact(id, cfg, at(t), t); if (wake(id, cfg, t)) woke++; }
+      expect(woke).toBe(20);
+      const later = T0 + 70 * MIN; recordContact(id, cfg, at(later), later); expect(wake(id, cfg, later)).toBeTruthy();
+      for (let i = 1; i <= 30; i++) { const t = later + i * MIN; recordContact(id, cfg, at(t, { from: "owner" }), t); expect(wake(id, cfg, t)).toBeTruthy(); }
+    }
+    const id = start(), cfg = on({ lettersPerHour: 0 }, { unlimited: ["*"] });
+    for (let i = 0; i < 40; i++) { const t = T0 + i * MIN; recordContact(id, cfg, text(t, { kind: "mail", chat: "m" }), t); expect(wake(id, cfg, t)).toBeTruthy(); }
+  });
+
   it("a visitor wakes them at most a few times a day, even an unlimited agent; the rest is there next time they are awake", () => {
     const id = start(), cfg = on({ feedDelayMinutes: 0 }, { unlimited: ["*"] });
     let woke = 0;

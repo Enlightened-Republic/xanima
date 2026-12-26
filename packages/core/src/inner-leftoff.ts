@@ -10,8 +10,10 @@
  *     an agent did on a heartbeat used to get lost. A silent reply changes nothing.
  *   - Given when a session starts fresh, comes back after a while, or when something happened in
  *     another session since. A conversation that is simply going on does not get it.
- *   - Never in a group chat, a channel or a session kept for one person: the others could be told
- *     what was said in private.
+ *   - Only where the host says that nobody but the agent and its owner can hear (`private: true`).
+ *     Without that word nothing is given: a session name can't show who is listening.
+ *   - Only the agent's own words. What it quoted (a text, a page, a letter) is cut out before it is
+ *     kept, so nobody else's words come back as its own.
  */
 import type Database from "better-sqlite3";
 import { getDb } from "./db.js";
@@ -38,8 +40,26 @@ export function leftOffOn(cfg: Partial<BrainConfig> | undefined, agentId: string
   const own = inner && typeof inner === "object" ? inner.leftOff : undefined;
   return innerLifeEnabled(cfg, agentId) && (typeof own === "boolean" ? own : selfWakeOn(cfg, agentId));
 }
+/** A second lock: a name that says it is shared wins over a host that vouches for it. */
 const shared = (session: string) => /:(?:group|channel|room|guild|thread|direct|dm)(?::|$)/i.test(session);
 const has = (db: Database.Database) => innerHasTables(db) && !!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'inner_left_off'").get();
+
+const QUOTED = "[quote]";
+/**
+ * What is left of a reply without what it quotes: code blocks, "> " lines and anything between
+ * quotation marks. An opening mark that is never closed takes the rest of the text with it. An
+ * apostrophe is not a quotation mark. What they retell in their own words stays: that is theirs.
+ */
+export function ownWords(text: string): string {
+  return String(text ?? "")
+    .replace(/(```|~~~)[^]*?(?:\1|$)/g, ` ${QUOTED} `)
+    .replace(/^[ \t]*>.*(?:\n[ \t]*>.*)*/gm, ` ${QUOTED} `)
+    .replace(/["“„«][^"“”„«»]*(?:["”»]|$)/g, ` ${QUOTED} `)
+    .replace(/‘[^‘’]*(?:’(?!\p{L})|$)/gu, ` ${QUOTED} `)
+    .replace(/(^|[\s(])'(?=\S)[^'\n]*(?:'\p{L}[^'\n]*)*'(?=[\s.,;:!?)]|$)/gu, `$1${QUOTED}`)
+    .replace(/[ \t]+([.,;:!?])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
+}
+const nothingOwn = (t: string) => !/\p{L}{2,}/u.test(t.replaceAll(QUOTED, " "));
 
 /** The end of a reply is where it says what is done and what comes next. */
 function ending(text: string): string {
@@ -63,9 +83,9 @@ export function saveLeftOff(agentId: string, cfg: Partial<BrainConfig>, input: L
   if (!session || !leftOffOn(cfg, agentId)) return false;
   const db = getDb(agentId);
   if (!has(db)) return false;
-  const text = String(input.text ?? "");
+  const text = isSilentReplyText(String(input.text ?? "")) ? "" : ownWords(String(input.text ?? ""));
   let kept = false;
-  if (text.trim() && !isSilentReplyText(text)) {
+  if (text && !nothingOwn(text)) {
     db.prepare("INSERT INTO inner_left_off (session_key, at, said, feeling, done) VALUES (?, ?, ?, ?, 0) ON CONFLICT(session_key) DO UPDATE SET at = excluded.at, said = excluded.said, feeling = excluded.feeling, done = 0")
       .run(session, now, ending(text), feeling(agentId, cfg, now));
     db.prepare("DELETE FROM inner_left_off WHERE session_key NOT IN (SELECT session_key FROM inner_left_off ORDER BY at DESC LIMIT ?)").run(KEEP);
@@ -75,10 +95,10 @@ export function saveLeftOff(agentId: string, cfg: Partial<BrainConfig>, input: L
   return kept;
 }
 
-export interface LeftOffRead { session: string; /** The session starts with nothing in view. */ fresh?: boolean }
+export interface LeftOffRead { session: string; /** The session starts with nothing in view. */ fresh?: boolean; /** Nobody but the agent and its owner can hear this conversation. Must be exactly true, or nothing is given. */ private?: boolean }
 /** The block for the turn that is starting, or "". */
 export function buildLeftOff(agentId: string, cfg: Partial<BrainConfig>, o: LeftOffRead, now = Date.now()): string {
-  if (!leftOffOn(cfg, agentId) || shared(o.session)) return "";
+  if (o.private !== true || !leftOffOn(cfg, agentId) || shared(o.session)) return "";
   const db = getDb(agentId);
   if (!has(db)) return "";
   const rows = db.prepare("SELECT * FROM inner_left_off WHERE at > ? AND at <= ? ORDER BY at DESC").all(now - OLD, now) as Row[];

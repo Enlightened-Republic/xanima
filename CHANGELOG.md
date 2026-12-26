@@ -8,9 +8,9 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 Part of self-waking, so off by default.
 
-- `brain_inner wake_me` takes habits (`every`), changes (`note_id`), and an event with a last moment. Notes now come first and don't wait for the rest period. Events are matched loosely. No limit on how many for `unlimited` agents.
-- `recordContact` takes `kind: "mail"`: a new letter wakes its owner. `howToCheck.mail` says how to look.
-- `saveLeftOff` / `buildLeftOff`, `innerLife.leftOff`, and `brain_wake {action: "left_off"}`: the end of every turn, heartbeats included, is given back at the next one in any session. Modules `inner-notes.ts` and `inner-leftoff.ts`.
+- `brain_inner wake_me` takes habits (`every`), changes (`note_id`), and an event with a last moment. Notes now come first and don't wait for the rest period, at most 6 an hour. Up to 20 at a time, 200 for `unlimited` agents. Events are matched by their meaning-carrying words, in order; bare numbers for `every` are refused.
+- `recordContact` takes `kind: "mail"`: a new letter wakes its owner. `howToCheck.mail` says how to look, `lettersPerHour` (20, for everyone) is the breather.
+- `saveLeftOff` / `buildLeftOff`, `innerLife.leftOff`, and `brain_wake {action: "left_off"}`: the end of every turn, heartbeats included, is given back at the next one, in any session the host vouches for with `private: true`. Quoted text is cut out before it is kept. Modules `inner-notes.ts` and `inner-leftoff.ts`.
 - Additive schema bump v34 (one column, one table).
 - Tests: `packages/core/test/inner-notes.test.ts`, `inner-leftoff.test.ts`.
 

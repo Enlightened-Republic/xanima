@@ -11,7 +11,8 @@
  *     is something new; the same number never wakes anyone twice.
  *   - One wake covers everything that is waiting.
  *   - A visitor can wake an agent only a few times a day, unlimited or not. A chat that goes
- *     back and forth too long gets a breather, unless the agent is unlimited. What is held back is mentioned in the next wake.
+ *     back and forth too long gets a breather, unless the agent is unlimited. Letters get one for
+ *     everyone. What is held back is mentioned in the next wake.
  *   - The owner has no limit. The stop switch and the failure breaker apply to everything.
  *
  * OFF unless `innerLife.selfWake` is on and its `contact` is `true` or says `enabled: true`.
@@ -33,6 +34,8 @@ export interface ContactConfig {
   visitorWakesPerDay?: number;
   /** Messages received in one chat within an hour before new ones wait. 0 = no breather. Default 20. Agents in `unlimited` never have one. */
   chatTextsPerHour?: number;
+  /** Letters received in one mailbox within an hour before new ones wait. For every agent, `unlimited` too: a letter is no chat. 0 = no breather. Default 20. */
+  lettersPerHour?: number;
   /** How long an @ or a wall post waits for others to join it. Default 3. */
   feedDelayMinutes?: number;
   /** Read by the host, not here: where the alerts come from. */
@@ -61,6 +64,7 @@ export function contactConfig(cfg: Partial<BrainConfig> | undefined): ResolvedCo
     howToCheck: { phone: words(o.howToCheck?.phone, 300), mail: words(o.howToCheck?.mail, 300), feed: words(o.howToCheck?.feed, 300) },
     visitorWakesPerDay: Math.floor(num(o.visitorWakesPerDay, 3, 1000)),
     chatTextsPerHour: Math.floor(num(o.chatTextsPerHour, 20, 10_000)),
+    lettersPerHour: Math.floor(num(o.lettersPerHour, 20, 10_000)),
     feedDelayMinutes: num(o.feedDelayMinutes, 3, 1440),
   };
 }
@@ -92,7 +96,7 @@ export function recordContactDb(db: Database.Database, c: ResolvedContact, a: Co
     const pending = r.count > r.told, fresh = now - r.window_at >= HOUR;
     const sender = pending && CONTACT_FROM.indexOf(r.sender) > CONTACT_FROM.indexOf(a.from) ? r.sender : a.from;
     db.prepare("UPDATE inner_wake_contacts SET sender = ?, count = ?, held = 0, ready_at = ?, window_at = ?, window_n = ? WHERE key = ?")
-      .run(sender, a.count, pending && !r.held ? r.ready_at : ready, fresh ? now : r.window_at, (fresh ? 0 : r.window_n) + a.count - r.count, key);
+      .run(sender, a.count, pending && !r.held ? r.ready_at : ready, fresh ? now : r.window_at, (fresh ? 0 : r.window_n) + (a.kind === "mail" ? 1 : a.count - r.count), key);
     return true;
   }).immediate();
 }
@@ -115,7 +119,7 @@ export function pickContact(db: Database.Database, c: ResolvedContact, now: numb
     if (r.held || r.ready_at > now) continue;
     if (r.sender !== "owner") {
       visitors ??= (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE key LIKE 'contact:visitor:%' AND at > ?").get(now - DAY) as { n: number }).n;
-      const tooMany = capped || (r.sender === "visitor" && visitors >= c.visitorWakesPerDay) || (onPhone(r.kind) && c.chatTextsPerHour > 0 && r.window_n > c.chatTextsPerHour);
+      const tooMany = capped || (r.sender === "visitor" && visitors >= c.visitorWakesPerDay) || (onPhone(r.kind) && c.chatTextsPerHour > 0 && r.window_n > c.chatTextsPerHour) || (r.kind === "mail" && c.lettersPerHour > 0 && r.window_n > c.lettersPerHour);
       if (tooMany) { hold.run(r.key); continue; }
     }
     return { kind: "contact", key: `contact:${r.sender}:${r.key}`, reason: describe([r], c), urge: 1, line: 0, prompt: contactPrompt(rows, c), chats: tell(db, rows) };

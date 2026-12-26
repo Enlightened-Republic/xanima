@@ -236,7 +236,7 @@ Object.assign(CONTINUITY_TOOL_DEFS, {
       line: { type: "string", description: "bond: your running one-line description of the bond." },
       remove: { type: "boolean", description: "bond: forget this bond and its history." },
       at: { type: ["string", "number"], description: "wake_me: a time (ISO, or epoch ms)." },
-      every: { type: ["string", "number"], description: "wake_me: how often it comes back: day, week, 2 hours, 90 minutes, or time (each time the event happens). once ends the habit." },
+      every: { type: "string", description: "wake_me: how often it comes back, with its unit: day, week, 2 hours, 90 minutes, or time (each time the event happens). once ends the habit." },
       on: { type: "string", description: "wake_me: an event to wait for, in a few words." },
       note_id: { type: "string", description: "wake_me: the note to change. unwake: the note to drop. The id or a 6+ char prefix." },
       hours: { type: "number", description: "wake_me: hours from now. away: how long you were away. Omit to use the gap the brain measured since your last turn." },
@@ -542,7 +542,7 @@ export function dispatchContinuityTool(
       if (action === "wake_me") {
         const at = typeof args["at"] === "string" ? Date.parse(args["at"]) : num("at");
         const every = args["every"], note = str(args["note_id"]);
-        const input = { ...(str(args["what"]) ? { what: str(args["what"])! } : {}), ...(num("hours") !== undefined ? { inHours: num("hours")! } : {}), ...(args["at"] !== undefined ? { at: at ?? NaN } : {}), ...(str(args["on"]) ? { on: str(args["on"])! } : {}), ...(typeof every === "string" || typeof every === "number" ? { every } : {}) };
+        const input = { ...(str(args["what"]) ? { what: str(args["what"])! } : {}), ...(num("hours") !== undefined ? { inHours: num("hours")! } : {}), ...(args["at"] !== undefined ? { at: at ?? NaN } : {}), ...(str(args["on"]) ? { on: str(args["on"])! } : {}), ...(typeof every === "string" || typeof every === "number" ? { every: String(every) } : {}) };
         const r = note ? changeWakeNote(agentId, config, note, input, t) : addWakeNote(agentId, config, { what: "", ...input }, t);
         if (!r.ok) return err(r.error!);
         const when = [r.on ? `when "${r.on}"` : "", r.dueAt ? `around ${new Date(r.dueAt).toISOString()}` : ""].filter(Boolean).join(" or ");

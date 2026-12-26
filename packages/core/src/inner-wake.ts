@@ -13,7 +13,7 @@
  *   - Quiet: one wake at a time, a rest after each, a longer quiet for the same want
  *     (twice as long after "let it pass"), and never in the middle of a conversation.
  *   - "Wake me when" notes the agent sets itself (inner-notes.ts). They come first and skip
- *     the rest: a plan for seven happens at seven.
+ *     the rest: a plan for seven happens at seven. At most 6 of them an hour.
  *   - Limits: a daily cap for every agent not listed in `unlimited`. A fault breaker
  *     (failed turns in a row) and the stop switch apply to everyone.
  *
@@ -28,7 +28,7 @@ import { innerLifeEnabled, innerTickDb, innerSnapshot, innerHasTables, traitMods
 import { durationWords } from "./inner-continuity.js";
 import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
-import { addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
+import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -149,7 +149,8 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     const also = contact ? () => alsoWaiting(db, contact, busy) : () => ({ text: "", chats: [] as string[] });
     const start = (pick: Pick): WakeClaim => { const a = also(); return { wake: record(db, { ...pick, prompt: a.text ? pick.prompt.replace(CLOSE, `${a.text} ${CLOSE}`) : pick.prompt, chats: a.chats }, now) }; };
     // What they set themselves comes first, at the moment they asked for.
-    const own = capped ? null : dueNote(db, now);
+    const enough = (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE kind = 'note' AND at > ?").get(now - HOUR) as { n: number }).n >= NOTE_WAKES_PER_HOUR;
+    const own = capped || enough ? null : dueNote(db, now);
     if (own) return start(own);
     const call = contact && pickContact(db, contact, now, capped, busy);
     if (call) return { wake: record(db, call, now) };
@@ -291,7 +292,7 @@ export function resumeWakes(agentId: string): void { setPause(getDb(agentId), { 
 
 // ─── "wake me when" ──────────────────────────────────────────────────────────
 
-export { MAX_WAKE_NOTES, type WakeNoteInput } from "./inner-notes.js";
+export { MAX_WAKE_NOTES, MAX_WAKE_NOTES_UNLIMITED, NOTE_WAKES_PER_HOUR, type WakeNoteInput } from "./inner-notes.js";
 const noteGate = (agentId: string, cfg: Partial<BrainConfig>): string | null => (!innerLifeEnabled(cfg, agentId) ? INNER_OFF : !selfWakeOn(cfg, agentId) ? SELF_WAKE_OFF : null);
 export function addWakeNote(agentId: string, cfg: Partial<BrainConfig>, input: WakeNoteInput, now = Date.now()): NoteResult {
   const off = noteGate(agentId, cfg);
@@ -354,7 +355,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "signal": return ok({ matched: signalWake(agentId, cfg, s("event"), now) });
     case "left_off": {
       const session = s("session");
-      if (args["read"] === true) return ok({ text: buildLeftOff(agentId, cfg, { session, fresh: args["fresh"] === true }, now) });
+      if (args["read"] === true) return ok({ text: buildLeftOff(agentId, cfg, { session, fresh: args["fresh"] === true, private: args["private"] === true }, now) });
       return ok({ saved: saveLeftOff(agentId, cfg, { session, text: s("text"), done: args["done"] === true }, now) });
     }
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
