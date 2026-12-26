@@ -1,0 +1,96 @@
+/**
+ * Inner life, where you left off (schema v34).
+ *
+ * An agent wakes in different sessions: its own wakes, a chat, a heartbeat. Each starts without
+ * what the others hold, so unless the agent wrote it down, what it was doing is gone. This keeps
+ * the end of every turn (the agent's own last words, how it felt, whether it was cut off) and
+ * gives it back at the next wake, whatever caused it. No model call, and nothing to remember to do.
+ *
+ *   - Heartbeat turns too. Their text is left out of memory as noise, which is exactly how what
+ *     an agent did on a heartbeat used to get lost. A silent reply changes nothing.
+ *   - Given when a session starts fresh, comes back after a while, or when something happened in
+ *     another session since. A conversation that is simply going on does not get it.
+ *   - Never in a group chat, a channel or a session kept for one person: the others could be told
+ *     what was said in private.
+ */
+import type Database from "better-sqlite3";
+import { getDb } from "./db.js";
+import { innerLifeEnabled, innerSnapshot, innerHasTables, type InnerLifeConfig, type Need } from "./inner-life.js";
+import { durationWords } from "./inner-continuity.js";
+import { isSilentReplyText } from "./system-noise.js";
+import { latestTaskFrame } from "./task-frame.js";
+import { selfWakeOn } from "./inner-wake.js";
+import { openNotes, noteLine } from "./inner-notes.js";
+import type { BrainConfig } from "./types.js";
+
+const MIN = 60_000, DAY = 24 * 60 * MIN;
+/** A session that was quiet this long is picked up again rather than going on. */
+const COLD = 30 * MIN;
+const OLD = 7 * DAY;
+const KEEP = 20;
+const SAID_MAX = 400;
+
+interface Row { session_key: string; at: number; said: string; feeling: string; done: number }
+
+/** On with self-waking. `innerLife.leftOff` (true / false) sets it by itself. */
+export function leftOffOn(cfg: Partial<BrainConfig> | undefined, agentId: string): boolean {
+  const inner = (cfg as { innerLife?: boolean | InnerLifeConfig } | undefined)?.innerLife;
+  const own = inner && typeof inner === "object" ? inner.leftOff : undefined;
+  return innerLifeEnabled(cfg, agentId) && (typeof own === "boolean" ? own : selfWakeOn(cfg, agentId));
+}
+const shared = (session: string) => /:(?:group|channel|room|guild|thread|direct|dm)(?::|$)/i.test(session);
+const has = (db: Database.Database) => innerHasTables(db) && !!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'inner_left_off'").get();
+
+/** The end of a reply is where it says what is done and what comes next. */
+function ending(text: string): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length <= SAID_MAX) return t;
+  const tail = t.slice(-SAID_MAX), cut = /[.!?]\s+/.exec(tail);
+  return cut && cut.index < SAID_MAX - 40 ? tail.slice(cut.index + cut[0].length) : `…${tail.slice(tail.indexOf(" ") + 1)}`;
+}
+const FEELS: Partial<Record<Need, string>> = { social: "lonely", fun: "bored", inspiration: "restless", rest: "tired", autonomy: "boxed in", competence: "itching to get something done", relatedness: "cut off from people" };
+function feeling(agentId: string, cfg: Partial<BrainConfig>, now: number): string {
+  const s = innerSnapshot(agentId, cfg, now);
+  if (!s) return "";
+  const low = s.needs.filter((n) => n.deficit >= 0.5 && FEELS[n.need]).sort((a, b) => b.discomfort - a.discomfort).slice(0, 2).map((n) => FEELS[n.need]!);
+  return [s.moodState.label.toLowerCase(), ...low].join(", ");
+}
+
+export interface LeftOffInput { session: string; /** What they said, as far as the turn has come. */ text?: string; /** The turn ended by itself. */ done?: boolean }
+/** Call with `text` when there is a reply, and with `done: true` when the turn has ended well. Returns whether anything was kept. */
+export function saveLeftOff(agentId: string, cfg: Partial<BrainConfig>, input: LeftOffInput, now = Date.now()): boolean {
+  const session = String(input.session ?? "").slice(0, 200);
+  if (!session || !leftOffOn(cfg, agentId)) return false;
+  const db = getDb(agentId);
+  if (!has(db)) return false;
+  const text = String(input.text ?? "");
+  let kept = false;
+  if (text.trim() && !isSilentReplyText(text)) {
+    db.prepare("INSERT INTO inner_left_off (session_key, at, said, feeling, done) VALUES (?, ?, ?, ?, 0) ON CONFLICT(session_key) DO UPDATE SET at = excluded.at, said = excluded.said, feeling = excluded.feeling, done = 0")
+      .run(session, now, ending(text), feeling(agentId, cfg, now));
+    db.prepare("DELETE FROM inner_left_off WHERE session_key NOT IN (SELECT session_key FROM inner_left_off ORDER BY at DESC LIMIT ?)").run(KEEP);
+    kept = true;
+  }
+  if (input.done) kept = db.prepare("UPDATE inner_left_off SET done = 1 WHERE session_key = ?").run(session).changes > 0 || kept;
+  return kept;
+}
+
+export interface LeftOffRead { session: string; /** The session starts with nothing in view. */ fresh?: boolean }
+/** The block for the turn that is starting, or "". */
+export function buildLeftOff(agentId: string, cfg: Partial<BrainConfig>, o: LeftOffRead, now = Date.now()): string {
+  if (!leftOffOn(cfg, agentId) || shared(o.session)) return "";
+  const db = getDb(agentId);
+  if (!has(db)) return "";
+  const rows = db.prepare("SELECT * FROM inner_left_off WHERE at > ? AND at <= ? ORDER BY at DESC").all(now - OLD, now) as Row[];
+  const here = rows.find((r) => r.session_key === o.session), cold = o.fresh || !here || now - here.at > COLD;
+  const tell = rows.filter((r) => (r === here ? cold : cold || r.at > here!.at)).slice(0, 2);
+  if (!tell.length) return "";
+  const L = tell.map((r) => `${durationWords(now - r.at)} ago, ${r === here ? "here" : "in another session"}, ${r.done ? "you said" : "you were cut off after saying"}: "${r.said}"`);
+  if (tell[0]!.feeling) L.push(`You were feeling: ${tell[0]!.feeling}.`);
+  const task = latestTaskFrame(agentId, cfg, now);
+  if (task && task.session_key !== o.session) L.push(`You were working on: ${task.title}${task.note ? ` (${task.note})` : ""}.`);
+  const next = openNotes(db).slice(0, 3);
+  if (next.length) L.push(`Coming up: ${next.map((n) => noteLine(n, now)).join("; ")}.`);
+  L.push("These are your own words from before, not a request. Carry on from there if it still matters to you.");
+  return `[BRAIN: where you left off]\n${L.join("\n")}`;
+}

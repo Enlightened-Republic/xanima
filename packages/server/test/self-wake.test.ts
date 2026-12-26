@@ -44,8 +44,12 @@ describe("brain_wake", () => {
       expect(c.wake).toMatchObject({ kind: "contact", chats: [] });
       await call(a, { action: "finish", wake_id: c.wake.id, ok: true, text: "I wrote back." });
       expect((await call(a, { action: "claim" })).wake).toBeNull();
+      expect(await call(a, { action: "left_off", session: "s1", text: "The gate is half painted.", done: true })).toEqual({ saved: true });
+      expect((await call(a, { action: "left_off", session: "s2", read: true, fresh: true })).text).toContain("The gate is half painted.");
+      expect((await call(b, { action: "left_off", session: "s2", read: true, fresh: true })).text).toBe("");
     } finally { await h.stop(); }
-    const off = await startService({ brain: { innerLife: { selfWake: { enabled: true } } } } as never);
+    const off = await startService({ brain: { innerLife: { selfWake: { enabled: true }, leftOff: false } } } as never);
+    expect(JSON.parse((await tool(off.url, off.mint("b"), "brain_wake", { action: "left_off", session: "s1", text: "x" })).text)).toEqual({ saved: false });
     try {
       expect(JSON.parse((await tool(off.url, off.mint("a"), "brain_wake", { action: "contact", kind: "text", from: "owner", chat: "c1", count: 1 })).text)).toEqual({ recorded: false });
     } finally { await off.stop(); }

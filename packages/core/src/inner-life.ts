@@ -246,10 +246,12 @@ export interface InnerLifeConfig {
   bonds?: boolean | BondsConfig;
   /** Wants may start a turn (schema v32, inner-wake.ts). Off unless true or `enabled: true`: a wake costs a model turn. */
   selfWake?: boolean | SelfWakeConfig;
+  /** Keep the end of every turn and give it back at the next wake (schema v34, inner-leftoff.ts). Default: on with selfWake. */
+  leftOff?: boolean;
 }
 // the continuity keys are resolved by continuityConfig (inner-continuity.ts) and selfWake by selfWakeConfig (inner-wake.ts), not here
 type OptKeys = "traits" | "needRates" | "traitsByAgent" | "ownerSessionIds" | "ownerAllowFrom" | "episodeCueSkip" | "excludeAgents";
-type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake";
+type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake" | "leftOff";
 export function innerConfig(cfg: Partial<BrainConfig> | undefined): Required<Omit<InnerLifeConfig, OptKeys | ContinuityKeys>> & Pick<InnerLifeConfig, OptKeys> {
   const raw = (cfg as { innerLife?: boolean | InnerLifeConfig } | undefined)?.innerLife;
   // Off unless asked for. `true` turns it on; so does an object (writing the block is opting in)

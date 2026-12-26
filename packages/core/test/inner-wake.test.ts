@@ -247,20 +247,20 @@ describe("self-wake: wake me when", () => {
     expect(w.prompt).toContain("Rowan is back");
   });
 
-  it("a due note comes before a feeling, waits out the rest period, and is not used up while it waits", () => {
+  it("a due note comes before a feeling, and does not wait out the rest period: they asked for that moment", () => {
     const id = start();
     const w = claimWake(id, on(), T0 + 40 * H).wake!;
     addWakeNote(id, on(), { what: "Call home", inHours: 0.1 }, T0 + 40 * H);
     finishWake(id, on(), w.id, { ok: true, text: "ok" }, T0 + 40 * H);
-    expect(claimWake(id, on(), T0 + 40.2 * H).skip).toBe("resting");
-    expect(claimWake(id, on(), T0 + 41 * H).wake).toMatchObject({ kind: "note" });
+    expect(claimWake(id, on(), T0 + 40.05 * H).skip).toBe("resting");
+    expect(claimWake(id, on(), T0 + 40.2 * H).wake).toMatchObject({ kind: "note" });
   });
 
-  it("needs a reason and exactly one trigger, caps how many can wait, and can be cancelled", () => {
+  it("needs a reason and a trigger, caps how many can wait, and can be cancelled", () => {
     const id = start(calm);
     expect(addWakeNote(id, calm, { what: "", inHours: 1 }, T0).ok).toBe(false);
     expect(addWakeNote(id, calm, { what: "x" }, T0).ok).toBe(false);
-    expect(addWakeNote(id, calm, { what: "x", inHours: 1, on: "y" }, T0).ok).toBe(false);
+    expect(addWakeNote(id, calm, { what: "x", inHours: 1, at: T0 + H }, T0).ok).toBe(false);
     expect(addWakeNote(id, calm, { what: "x", at: T0 - H }, T0).ok).toBe(false);
     const n = addWakeNote(id, calm, { what: "x", inHours: 1 }, T0);
     expect(cancelWakeNote(id, n.id!, T0).ok).toBe(true);
@@ -318,7 +318,7 @@ describe("self-wake: tools and storage", () => {
     for (const t of ["inner_wakes", "inner_wake_notes", "inner_wake_state"]) db.exec(`DROP TABLE ${t}`);
     db.exec("DELETE FROM schema_version; INSERT INTO schema_version VALUES (31);");
     closeDb(id);
-    expect((getDb(id).prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(33);
+    expect((getDb(id).prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(34);
     expect(getDb(id).prepare("SELECT 1 FROM inner_wants WHERE what = 'keep this want'").get()).toBeTruthy();
     expect(claimWake(id, on(), T0 + 40 * H).wake).toBeTruthy();
     resetBrain(id);

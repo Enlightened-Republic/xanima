@@ -336,9 +336,12 @@ export type {
 } from "./inner-continuity.js";
 // inner life, self-waking (v32): wants that start a turn
 export {
-  selfWakeConfig, selfWakeOn, claimWake, finishWake, readWakeReply, wakeLine, addWakeNote, cancelWakeNote, signalWake,
+  selfWakeConfig, selfWakeOn, claimWake, finishWake, readWakeReply, wakeLine, addWakeNote, changeWakeNote, cancelWakeNote, signalWake,
   pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, MAX_WAKE_NOTES, recordContact, contactOn,
 } from "./inner-wake.js";
+export { sameEvent, parseEvery } from "./inner-notes.js";
+export { saveLeftOff, buildLeftOff, leftOffOn } from "./inner-leftoff.js";
+export type { LeftOffInput, LeftOffRead } from "./inner-leftoff.js";
 export { contactConfig, CONTACT_KINDS, CONTACT_FROM } from "./inner-contact.js";
 export type { ContactAlert, ContactConfig, ContactKind, ContactFrom, WaitingContact } from "./inner-contact.js";
 export type { SelfWakeConfig, ClaimOptions, WakeOrder, WakeClaim, WakeSkip, WakeKind, WakeOutcome, FinishInput, FinishResult, WakeStatus, WakeNoteInput } from "./inner-wake.js";

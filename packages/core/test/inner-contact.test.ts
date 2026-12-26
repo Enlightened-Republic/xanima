@@ -106,6 +106,18 @@ describe("contact: @s, walls and groups", () => {
   });
 });
 
+describe("contact: mail", () => {
+  it("a letter in the mailbox wakes them, once for each new letter, whatever number the host counts with", () => {
+    const id = start(), cfg = on({ howToCheck: { mail: "Run `mail read`.", phone: "Run `phone check`." } }), at = (t: number) => text(t, { kind: "mail", chat: "mailbox" });
+    recordContact(id, cfg, at(T0), T0);
+    const w = wake(id, cfg, T0)!;
+    expect(w).toMatchObject({ kind: "contact", reason: "a new letter in your mailbox" });
+    expect(w.prompt).toContain("Run `mail read`."); expect(w.prompt).not.toMatch(/phone/);
+    expect(recordContact(id, cfg, at(T0), T0 + MIN)).toBe(false);
+    for (let i = 1; i <= 5; i++) { recordContact(id, cfg, at(T0 + i * MIN), T0 + i * MIN); expect(wake(id, cfg, T0 + i * MIN)).toBeTruthy(); }
+  });
+});
+
 describe("contact: limits", () => {
   it("a visitor wakes them at most a few times a day, even an unlimited agent; the rest is there next time they are awake", () => {
     const id = start(), cfg = on({ feedDelayMinutes: 0 }, { unlimited: ["*"] });

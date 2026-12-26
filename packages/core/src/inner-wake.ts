@@ -12,7 +12,8 @@
  *     (fixed until the next wake) keeps two agents from running like clockwork.
  *   - Quiet: one wake at a time, a rest after each, a longer quiet for the same want
  *     (twice as long after "let it pass"), and never in the middle of a conversation.
- *   - "Wake me when" notes the agent sets itself, by time or by event.
+ *   - "Wake me when" notes the agent sets itself (inner-notes.ts). They come first and skip
+ *     the rest: a plan for seven happens at seven.
  *   - Limits: a daily cap for every agent not listed in `unlimited`. A fault breaker
  *     (failed turns in a row) and the stop switch apply to everyone.
  *
@@ -26,6 +27,8 @@ import type { BrainConfig } from "./types.js";
 import { innerLifeEnabled, innerTickDb, innerSnapshot, innerHasTables, traitMods, NEED_SPECS, INNER_OFF, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
 import { durationWords } from "./inner-continuity.js";
 import { isSilentReplyText } from "./system-noise.js";
+import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
+import { addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -106,13 +109,10 @@ export type WakeKind = "need" | "want" | "note" | "contact";
 /** "lost": the turn was cut off (a restart), so it says nothing about the agent or the model. */
 export type WakeOutcome = "acted" | "passed" | "failed" | "lost";
 interface WakeRow { id: string; kind: WakeKind; key: string; reason: string; urge: number; line: number; at: number; status: "started" | WakeOutcome; ended_at: number | null; error: string | null }
-interface NoteRow { id: string; what: string; due_at: number | null; on_event: string | null; created_at: number; ready_at: number | null; closed_at: number | null }
 interface PauseRow { paused_at: number | null; paused_reason: string | null; failures: number }
 
 const oneLine = (s: unknown, max: number) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 const noEnd = (s: string) => s.replace(/[.\s]+$/, "");
-/** "Rowan's back", "rowan is BACK" and "Rowan is back." are the same event. */
-const eventKey = (s: string) => s.toLowerCase().replace(/['’]s\b/g, " is").replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const pauseRow = (db: Database.Database): PauseRow => (db.prepare("SELECT paused_at, paused_reason, failures FROM inner_wake_state WHERE id = 'singleton'").get() as PauseRow | undefined) ?? { paused_at: null, paused_reason: null, failures: 0 };
 const setPause = (db: Database.Database, p: PauseRow) => { db.prepare("INSERT INTO inner_wake_state (id, paused_at, paused_reason, failures) VALUES ('singleton', ?, ?, ?) ON CONFLICT(id) DO UPDATE SET paused_at = excluded.paused_at, paused_reason = excluded.paused_reason, failures = excluded.failures").run(p.paused_at, p.paused_reason, p.failures); };
 
@@ -146,6 +146,11 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     // Unlimited agents talk as long as they like. Only the visitor limit stays, since strangers cause those wakes.
     const contact = limits && unlimited ? { ...limits, chatTextsPerHour: 0 } : limits;
     // Someone reaching out does not wait for the rest period, and has its own limits.
+    const also = contact ? () => alsoWaiting(db, contact, busy) : () => ({ text: "", chats: [] as string[] });
+    const start = (pick: Pick): WakeClaim => { const a = also(); return { wake: record(db, { ...pick, prompt: a.text ? pick.prompt.replace(CLOSE, `${a.text} ${CLOSE}`) : pick.prompt, chats: a.chats }, now) }; };
+    // What they set themselves comes first, at the moment they asked for.
+    const own = capped ? null : dueNote(db, now);
+    if (own) return start(own);
     const call = contact && pickContact(db, contact, now, capped, busy);
     if (call) return { wake: record(db, call, now) };
     const last = db.prepare("SELECT at, ended_at FROM inner_wakes ORDER BY at DESC, rowid DESC LIMIT 1").get() as { at: number; ended_at: number | null } | undefined;
@@ -157,11 +162,9 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     innerTickDb(db, cfg, now, agentId);
     const s = innerSnapshot(agentId, cfg, now);
     if (!s) return no("off");
-    const pick = dueNote(db, now) ?? strongest(db, agentId, cfg, c, s, last?.at ?? 0, now);
+    const pick = strongest(db, agentId, cfg, c, s, last?.at ?? 0, now);
     if (!pick) return no("nothing_strong_enough");
-    const also = contact ? alsoWaiting(db, contact, busy) : { text: "", chats: [] };
-    if (pick.kind === "note") db.prepare("UPDATE inner_wake_notes SET closed_at = ? WHERE id = ?").run(now, pick.key.slice(5));
-    return { wake: record(db, { ...pick, prompt: also.text ? pick.prompt.replace(CLOSE, `${also.text} ${CLOSE}`) : pick.prompt, chats: also.chats }, now) };
+    return start(pick);
   }).immediate();
 }
 
@@ -177,10 +180,8 @@ export function recordContact(agentId: string, cfg: Partial<BrainConfig>, alert:
 }
 
 function dueNote(db: Database.Database, now: number): Pick | null {
-  const n = db.prepare("SELECT * FROM inner_wake_notes WHERE closed_at IS NULL AND (ready_at <= ? OR due_at <= ?) ORDER BY COALESCE(ready_at, due_at) LIMIT 1").get(now, now) as NoteRow | undefined;
-  if (!n) return null;
-  const when = n.on_event ? `You asked to be woken when this happened: ${noEnd(n.on_event)}. It has.` : `You asked to be woken around now.`;
-  return { kind: "note", key: `note:${n.id}`, reason: n.what, urge: 1, line: 0, prompt: `${when} What you wanted: ${noEnd(n.what)}. ${CLOSE}` };
+  const n = takeDueNote(db, now);
+  return n && { kind: "note", key: `note:${n.id}`, reason: n.what, urge: 1, line: 0, prompt: `${n.why} What you wanted: ${noEnd(n.what)}. ${CLOSE}` };
 }
 
 function strongest(db: Database.Database, agentId: string, cfg: Partial<BrainConfig>, c: ResolvedSelfWake, s: InnerSnapshot, lastWakeAt: number, now: number): Pick | null {
@@ -211,7 +212,8 @@ const ownWants = (db: Database.Database) => db.prepare("SELECT id, what, why, wa
 // ─── the prompt ──────────────────────────────────────────────────────────────
 
 const FEELING: Record<Need, string> = { social: "lonely", fun: "bored", inspiration: "restless for something new", rest: "tired", autonomy: "boxed in", competence: "itching to get something done", relatedness: "cut off from the people you care about" };
-const CLOSE = "Nobody asked you for anything. This came from you. What do you want to do, if anything? You can act on it, talk to someone, just think, or let it pass. If you let it pass, say so.";
+const LATER = "You can choose your next wake yourself: brain_inner wake_me takes a time, an event or a habit.";
+const CLOSE = "Nobody asked you for anything. This came from you. What do you want to do, if anything? You can act on it, talk to someone, just think, or let it pass. If you let it pass, say so. " + LATER;
 
 /**
  * A short situation from the brain's own records. Only the agent's own words are quoted (its
@@ -266,7 +268,10 @@ export function finishWake(agentId: string, cfg: Partial<BrainConfig>, wakeId: s
     const outcome: WakeOutcome = input.ok ? readWakeReply(input.text ?? "") : input.interrupted ? "lost" : "failed";
     const error = input.ok ? null : oneLine(input.error ?? "the turn failed", 200);
     db.prepare("UPDATE inner_wakes SET status = ?, ended_at = ?, error = ? WHERE id = ?").run(outcome, now, error, wakeId);
-    if (w.kind === "contact" && !input.ok) reopenContact(db, w.key, now + (outcome === "lost" ? MIN : selfWakeConfig(cfg).restMinutes * MIN));
+    // Not dealt with: what they were woken for is due again.
+    const retry = now + (outcome === "lost" ? MIN : selfWakeConfig(cfg).restMinutes * MIN);
+    if (w.kind === "contact" && !input.ok) reopenContact(db, w.key, retry);
+    if (w.kind === "note" && !input.ok) giveBackNote(db, w.key.slice(5), retry);
     const failures = input.ok ? 0 : outcome === "lost" ? p.failures : p.failures + 1;
     const trip = outcome === "failed" && p.paused_at === null && failures >= selfWakeConfig(cfg).maxFailures;
     const next: PauseRow = trip ? { paused_at: now, paused_reason: `${failures} turns in a row failed: ${error}`, failures } : { ...p, failures };
@@ -286,51 +291,27 @@ export function resumeWakes(agentId: string): void { setPause(getDb(agentId), { 
 
 // ─── "wake me when" ──────────────────────────────────────────────────────────
 
-export const MAX_WAKE_NOTES = 20;
-const MAX_NOTE_AHEAD = 365 * DAY;
-export interface WakeNoteInput { what: string; inHours?: number; at?: number; on?: string }
-export function addWakeNote(agentId: string, cfg: Partial<BrainConfig>, input: WakeNoteInput, now = Date.now()): { ok: boolean; error?: string; id?: string; dueAt?: number | null } {
-  if (!innerLifeEnabled(cfg, agentId)) return { ok: false, error: INNER_OFF };
-  if (!selfWakeOn(cfg, agentId)) return { ok: false, error: SELF_WAKE_OFF };
-  const what = oneLine(input.what, 200), on = input.on ? oneLine(input.on, 100) : null;
-  if (!what) return { ok: false, error: "what is required: what you want to be woken for" };
-  const given = [input.inHours !== undefined, input.at !== undefined, !!(on && eventKey(on))].filter(Boolean).length;
-  if (given !== 1) return { ok: false, error: "say when, in one way: hours from now, a time, or an event (on)" };
-  const due = input.inHours !== undefined ? now + input.inHours * HOUR : input.at ?? null;
-  if (due !== null && !(due > now && due <= now + MAX_NOTE_AHEAD)) return { ok: false, error: "that time has to be in the future, within a year" };
-  const db = getDb(agentId);
-  return db.transaction(() => {
-    if ((db.prepare("SELECT COUNT(*) AS n FROM inner_wake_notes WHERE closed_at IS NULL").get() as { n: number }).n >= MAX_WAKE_NOTES) return { ok: false, error: `${MAX_WAKE_NOTES} notes are already waiting; drop one first (unwake)` };
-    const id = randomUUID();
-    db.prepare("INSERT INTO inner_wake_notes (id, what, due_at, on_event, created_at) VALUES (?, ?, ?, ?, ?)").run(id, what, due, on, now);
-    return { ok: true, id, dueAt: due };
-  }).immediate();
+export { MAX_WAKE_NOTES, type WakeNoteInput } from "./inner-notes.js";
+const noteGate = (agentId: string, cfg: Partial<BrainConfig>): string | null => (!innerLifeEnabled(cfg, agentId) ? INNER_OFF : !selfWakeOn(cfg, agentId) ? SELF_WAKE_OFF : null);
+export function addWakeNote(agentId: string, cfg: Partial<BrainConfig>, input: WakeNoteInput, now = Date.now()): NoteResult {
+  const off = noteGate(agentId, cfg);
+  return off ? { ok: false, error: off } : addNoteDb(getDb(agentId), input, isUnlimited(selfWakeConfig(cfg), agentId), now);
 }
-export function cancelWakeNote(agentId: string, idOrPrefix: string, now = Date.now()): { ok: boolean; error?: string; what?: string } {
-  const p = String(idOrPrefix ?? "").replace(/[%_\s]/g, "");
-  if (p.length < 6) return { ok: false, error: "note_id (or a 6+ char prefix) is required" };
-  const db = getDb(agentId);
-  const rows = db.prepare("SELECT id, what FROM inner_wake_notes WHERE id LIKE ? AND closed_at IS NULL").all(`${p}%`) as Array<{ id: string; what: string }>;
-  if (rows.length !== 1) return { ok: false, error: rows.length ? "that prefix matches more than one note" : `no waiting note ${p}` };
-  db.prepare("UPDATE inner_wake_notes SET closed_at = ? WHERE id = ?").run(now, rows[0]!.id);
-  return { ok: true, what: rows[0]!.what };
+export function changeWakeNote(agentId: string, cfg: Partial<BrainConfig>, idOrPrefix: string, input: Partial<WakeNoteInput>, now = Date.now()): NoteResult {
+  const off = noteGate(agentId, cfg);
+  return off ? { ok: false, error: off } : changeNoteDb(getDb(agentId), idOrPrefix, input, isUnlimited(selfWakeConfig(cfg), agentId), now);
 }
-/** Something happened that an agent may be waiting for. Matching ignores case, punctuation and spacing. Returns how many notes became ready. */
+export const cancelWakeNote = (agentId: string, idOrPrefix: string, now = Date.now()): NoteResult => cancelNoteDb(getDb(agentId), idOrPrefix, now);
+/** Something happened that an agent may be waiting for ("Rowan is home"). Returns how many notes became ready. */
 export function signalWake(agentId: string, cfg: Partial<BrainConfig>, event: string, now = Date.now()): number {
-  if (!selfWakeOn(cfg, agentId)) return 0;
-  const key = eventKey(event ?? "");
-  if (!key) return 0;
-  const db = getDb(agentId);
-  const hit = (db.prepare("SELECT id, on_event FROM inner_wake_notes WHERE closed_at IS NULL AND ready_at IS NULL AND on_event IS NOT NULL").all() as Array<{ id: string; on_event: string }>).filter((n) => eventKey(n.on_event) === key);
-  for (const n of hit) db.prepare("UPDATE inner_wake_notes SET ready_at = ? WHERE id = ?").run(now, n.id);
-  return hit.length;
+  return selfWakeOn(cfg, agentId) ? signalNotesDb(getDb(agentId), String(event ?? ""), now) : 0;
 }
 
 // ─── read side ───────────────────────────────────────────────────────────────
 
 export interface WakeStatus {
   on: boolean; paused: boolean; pausedReason: string | null; failures: number; unlimited: boolean; last24h: number; dailyMax: number | null;
-  waiting: Array<{ id: string; what: string; dueAt: number | null; on: string | null }>;
+  waiting: Array<{ id: string; what: string; dueAt: number | null; on: string | null; every: string | null }>;
   /** Texts, @s and the like they have not been told about. Never says who. */
   contacts: WaitingContact[];
   /** Oldest first, the last ten. */
@@ -342,7 +323,7 @@ export function wakeStatus(agentId: string, cfg: Partial<BrainConfig>, now = Dat
   return {
     on: selfWakeOn(cfg, agentId), paused: p.paused_at !== null, pausedReason: p.paused_reason, failures: p.failures, unlimited,
     last24h: (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE at > ? AND at <= ?").get(now - DAY, now) as { n: number }).n, dailyMax: unlimited ? null : c.dailyMax,
-    waiting: (db.prepare("SELECT * FROM inner_wake_notes WHERE closed_at IS NULL ORDER BY COALESCE(due_at, created_at)").all() as NoteRow[]).map((n) => ({ id: n.id, what: n.what, dueAt: n.due_at, on: n.on_event })),
+    waiting: openNotes(db).map((n) => ({ id: n.id, what: n.what, dueAt: n.due_at, on: n.on_event, every: n.every })),
     contacts: contactOn(cfg, agentId) ? waitingContacts(db) : [],
     recent: (db.prepare("SELECT * FROM inner_wakes ORDER BY at DESC, rowid DESC LIMIT 10").all() as WakeRow[]).reverse().map((w) => ({ at: w.at, key: w.key, reason: w.reason, status: w.status, urge: w.urge, line: w.line, error: w.error })),
   };
@@ -353,11 +334,11 @@ export function formatWakeStatus(s: WakeStatus | null, now = Date.now()): string
   const L = [`Self-waking: ${s.paused ? `stopped (${s.pausedReason ?? "no reason given"})` : "on"}, ${s.last24h} in the last 24h${s.dailyMax === null ? ", no daily cap" : ` of ${s.dailyMax}`}`];
   for (const w of s.recent.slice(-3)) L.push(`  woke ${durationWords(now - w.at)} ago for: ${w.reason} (${w.status})`);
   if (s.contacts.length) L.push(`  waiting: ${describeWaiting(s.contacts, contactConfig(undefined))}`);
-  for (const n of s.waiting) L.push(`  wake me ${n.on ? `when "${n.on}"` : `in ${durationWords(n.dueAt! - now)}`}: ${n.what} [${n.id.slice(0, 8)}]`);
+  for (const n of s.waiting) L.push(`  wake me ${noteLine({ what: n.what, due_at: n.dueAt, on_event: n.on, every: n.every }, now)} [${n.id.slice(0, 8)}]`);
   return L;
 }
 
-/** The host's side as one call returning JSON: claim | finish | contact | signal | stop | start | status. Used by the brain service (`brain_wake`). */
+/** The host's side as one call returning JSON: claim | finish | contact | signal | left_off | stop | start | status. Used by the brain service (`brain_wake`). */
 export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, args: Record<string, unknown>, now = Date.now()): { text: string; isError?: boolean } {
   const ok = (v: unknown) => ({ text: JSON.stringify(v) });
   const err = (text: string) => ({ text, isError: true });
@@ -371,9 +352,14 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
       return r.ok ? ok(r) : err(r.error!);
     }
     case "signal": return ok({ matched: signalWake(agentId, cfg, s("event"), now) });
+    case "left_off": {
+      const session = s("session");
+      if (args["read"] === true) return ok({ text: buildLeftOff(agentId, cfg, { session, fresh: args["fresh"] === true }, now) });
+      return ok({ saved: saveLeftOff(agentId, cfg, { session, text: s("text"), done: args["done"] === true }, now) });
+    }
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, signal, stop, start or status");
+    default: return err("action must be claim, finish, contact, signal, left_off, stop, start or status");
   }
 }

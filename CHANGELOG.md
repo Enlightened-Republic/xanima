@@ -4,6 +4,16 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Their own triggers, mail, and where they left off (schema v34)
+
+Part of self-waking, so off by default.
+
+- `brain_inner wake_me` takes habits (`every`), changes (`note_id`), and an event with a last moment. Notes now come first and don't wait for the rest period. Events are matched loosely. No limit on how many for `unlimited` agents.
+- `recordContact` takes `kind: "mail"`: a new letter wakes its owner. `howToCheck.mail` says how to look.
+- `saveLeftOff` / `buildLeftOff`, `innerLife.leftOff`, and `brain_wake {action: "left_off"}`: the end of every turn, heartbeats included, is given back at the next one in any session. Modules `inner-notes.ts` and `inner-leftoff.ts`.
+- Additive schema bump v34 (one column, one table).
+- Tests: `packages/core/test/inner-notes.test.ts`, `inner-leftoff.test.ts`.
+
 ### Contact wakes (schema v33), off by default
 
 With self-waking on, a text, a group chat, an @ or a wall post can start a turn too. Off unless `innerLife.selfWake.contact` is `true` or has `"enabled": true`. Module `packages/core/src/inner-contact.ts`; settings and design in `docs/INNER-LIFE.md`, section "Contact".

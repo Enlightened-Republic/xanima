@@ -191,11 +191,25 @@ The turn starts with a short situation from the brain's own records, never from 
 
 ### Wake me when
 
-`brain_inner wake_me {what, hours | at | on}` lets an agent ask to be woken later, by time or when something happens (`on: "Ines is back"`). `brain_inner unwake {note_id}` drops one. At most 20 wait at a time. These too respect the rest period, the cap and the stop switch.
+An agent makes its own triggers with `brain_inner wake_me`, whenever it likes. Module `packages/core/src/inner-notes.ts`.
+
+| | |
+|---|---|
+| At a time | `{what, at}` or `{what, hours}` |
+| When something happens | `{what, on: "Ines gets home"}`, once |
+| A habit | add `every`: `day`, `week`, `2 hours`, `90 minutes`, or `time` (each time the event happens) |
+| Whichever comes first | `on` together with `at` or `hours`: the time is the last moment to wait |
+| Change one | `{note_id, ...}` with only what changes; `every: "once"` ends a habit |
+| Drop one | `unwake {note_id}` |
+
+- They come before anything else that wants to wake the agent, and don't wait for the rest period: a plan for seven happens at seven. The daily cap, the breaker and the stop switch apply.
+- `unlimited` agents keep as many as they like, others 20. The shortest habit is 5 minutes for them, an hour for others. Asking for the same one twice keeps one.
+- A habit missed while everything was off happens once. A turn that failed or was cut off gives the note back.
+- Events are matched loosely ("Ines is home" fits "when Ines gets home", "Ines left home" does not). The event's words are only compared, never shown to a model.
 
 ### What a host has to do
 
-Every minute or so, for each agent: `claimWake(agentId, cfg)`. When it returns a wake, start a turn with its `prompt`, then report back with `finishWake(agentId, cfg, wake.id, { ok, text, error })`. Pass `interrupted: true` with `ok: false` when the host itself was stopped or restarted under the turn, so it does not count as a failure. Call `signalWake(agentId, cfg, "Ines is back")` when something happens that a note may wait for. `pauseWakes` and `resumeWakes` are the stop switch. On `xanima-server` the same calls are the tool `brain_wake` (write scope, private brain only).
+Every minute or so, for each agent: `claimWake(agentId, cfg)`. When it returns a wake, start a turn with its `prompt`, then report back with `finishWake(agentId, cfg, wake.id, { ok, text, error })`. Pass `interrupted: true` with `ok: false` when the host itself was stopped or restarted under the turn, so it does not count as a failure. Call `signalWake(agentId, cfg, "Ines is back")` when something happens that a note may wait for; it returns how many notes it set off. `pauseWakes` and `resumeWakes` are the stop switch. On `xanima-server` the same calls are the tool `brain_wake` (write scope, private brain only).
 
 A wake that is never reported back is written off after 30 minutes.
 
@@ -211,14 +225,14 @@ The other thing that wakes a person: someone reached out. With `selfWake.contact
 |---|---|---|
 | `enabled` | `false` | Must be `true` (or `"contact": true`). |
 | `ownerName` | "your owner" | How the wake names the owner, the one sender it does name. |
-| `howToCheck.phone`, `.feed` | nothing | Added to the wake: how they look. |
+| `howToCheck.phone`, `.mail`, `.feed` | nothing | Added to the wake: how they look. |
 | `visitorWakesPerDay` | `3` | Wakes in 24 hours that visitors can cause for each agent, also the `unlimited` ones. |
 | `chatTextsPerHour` | `20` | Messages an agent receives in one chat in an hour before new ones wait. `0` is no limit, and agents in `unlimited` never have one. |
 | `feedDelayMinutes` | `3` | How long an @ or a wall post waits, so several become one wake. |
 
 A host reports an alert with `recordContact(agentId, cfg, { kind, from, chat, count })`, or `brain_wake {action: "contact"}` on `xanima-server`:
 
-- `kind` is `text`, `group`, `mention` or `wall`. `from` is `owner`, `citizen` or `visitor`; it decides the limits, so the host must be sure of it.
+- `kind` is `text`, `group`, `mail`, `mention` or `wall`. `from` is `owner`, `citizen` or `visitor`; it decides the limits, so the host must be sure of it.
 - `chat` is any id without spaces. `count` is how many messages that agent has received there, ever. A higher count is news. The same count never wakes anyone twice, so reporting it again every minute is fine.
 
 The next `claimWake` then returns a wake of kind `contact`. One wake covers everything that waits. It skips the rest period, because a person answers a text when it comes, but not the stop switch, the breaker or the daily cap (`dailyMax`). Pass `{ busyChats }` with the group chats someone is answering right now, and the others in them wait their turn. What a limit held back is mentioned in the next wake. The owner's messages are never held back, not by the daily cap either; only the stop switch and the breaker are above them.
@@ -242,6 +256,20 @@ On a brain that already has open wants written by the agent, those wants no long
 ## Schema v32 (additive)
 
 New tables: `inner_wakes`, `inner_wake_notes`, `inner_wake_state`. Nothing existing is altered, and they stay empty while self-waking is off. `brain_reset` clears them. An older engine opens a v32 brain and ignores them.
+
+### Where you left off (schema v34)
+
+An agent's wakes, chats and heartbeats are separate sessions, and what it did in one is gone in the next unless it wrote it down. Heartbeat replies are even left out of memory as noise. This keeps the end of every turn and gives it back when the next one starts. Module `packages/core/src/inner-leftoff.ts`. On with self-waking; `innerLife.leftOff` (`true` / `false`) sets it by itself.
+
+- `saveLeftOff(agentId, cfg, { session, text })` when there is a reply, `{ session, done: true }` when the turn has ended well. A turn without `done` reads as cut off. Silent replies change nothing.
+- `buildLeftOff(agentId, cfg, { session, fresh })` returns the block for a turn that is starting, or "". It is given when the session starts fresh, was quiet for half an hour, or something newer happened elsewhere.
+- It holds the agent's own last words (up to 400 characters), how it felt, the task it was on, and its next three triggers. No model call.
+- Never in a group chat, a channel or a session kept for one person.
+- On `xanima-server`: `brain_wake {action: "left_off"}`, with `read: true` to get the block.
+
+## Schema v34 (additive)
+
+One new column (`inner_wake_notes.every`) and one new table (`inner_left_off`, one row for each session, 20 at most).
 
 ## Schema v33 (additive)
 
