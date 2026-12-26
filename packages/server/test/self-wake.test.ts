@@ -31,6 +31,26 @@ describe("brain_wake", () => {
     } finally { await h.stop(); }
   });
 
+  it("contact: an unread text wakes the one it is for, once, and only when contact is on", async () => {
+    const h = await startService({ brain: { innerLife: { selfWake: { enabled: true, contact: true } } } } as never);
+    try {
+      const a = h.mint("a"), b = h.mint("b");
+      const call = async (t: string, args: object) => JSON.parse((await tool(h.url, t, "brain_wake", args as never)).text);
+      const text = { action: "contact", kind: "text", from: "citizen", chat: "c1", count: 3 };
+      expect(await call(a, text)).toEqual({ recorded: true });
+      expect(await call(a, text)).toEqual({ recorded: false });
+      expect((await call(b, { action: "claim" })).wake).toBeNull();
+      const c = await call(a, { action: "claim" });
+      expect(c.wake).toMatchObject({ kind: "contact", chats: [] });
+      await call(a, { action: "finish", wake_id: c.wake.id, ok: true, text: "I wrote back." });
+      expect((await call(a, { action: "claim" })).wake).toBeNull();
+    } finally { await h.stop(); }
+    const off = await startService({ brain: { innerLife: { selfWake: { enabled: true } } } } as never);
+    try {
+      expect(JSON.parse((await tool(off.url, off.mint("a"), "brain_wake", { action: "contact", kind: "text", from: "owner", chat: "c1", count: 1 })).text)).toEqual({ recorded: false });
+    } finally { await off.stop(); }
+  });
+
   it("is off without selfWake, needs the write scope, and never touches the shared brain", async () => {
     const h = await startService({ brain: { innerLife: true } } as never);
     try {

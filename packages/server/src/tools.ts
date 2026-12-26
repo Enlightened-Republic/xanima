@@ -149,9 +149,9 @@ export const SERVICE_TOOLS = [
   },
   {
     name: WAKE_TOOL,
-    description: "Plugin plumbing for self-waking (innerLife.selfWake, off by default): claim asks whether anything in your private brain is strong enough to wake for and returns the wake with its prompt, or why not; finish reports how that turn went (wake_id, ok, text or error); signal says something happened that a \"wake me when\" note may wait for; stop / start is this agent's switch; status lists the last wakes. JSON. Needs the write scope.",
+    description: "Plugin plumbing for self-waking (innerLife.selfWake, off by default): claim asks whether anything in your private brain is strong enough to wake for and returns the wake with its prompt, or why not; finish reports how that turn went (wake_id, ok, text or error); contact says the agent has something unread (a text, a group chat, an @, a wall post: only what kind and from whom in general, never the message), so the next claim wakes it (innerLife.selfWake.contact, off by default); signal says something happened that a \"wake me when\" note may wait for; stop / start is this agent's switch; status lists the last wakes. JSON. Needs the write scope.",
     inputSchema: { type: "object" as const, properties: {
-      action: { type: "string", enum: ["claim", "finish", "signal", "stop", "start", "status"] },
+      action: { type: "string", enum: ["claim", "finish", "contact", "signal", "stop", "start", "status"] },
       wake_id: { type: "string", description: "finish: the id claim returned." },
       ok: { type: "boolean", description: "finish: the turn completed." },
       text: { type: "string", description: "finish: the agent's reply (read only to tell acting from letting it pass)." },
@@ -159,6 +159,11 @@ export const SERVICE_TOOLS = [
       interrupted: { type: "boolean", description: "finish, with ok false: the host was stopped or restarted under the turn, so it does not count as a failure." },
       event: { type: "string", description: "signal: what happened, in the words a note would use." },
       reason: { type: "string", description: "stop: why." },
+      kind: { type: "string", enum: ["text", "group", "mention", "wall"], description: "contact: what is waiting." },
+      from: { type: "string", enum: ["owner", "citizen", "visitor"], description: "contact: what kind of sender." },
+      chat: { type: "string", description: "contact: which chat, feed or wall, as an opaque id." },
+      count: { type: "integer", minimum: 1, description: "contact: messages the agent has received there, ever. A higher number is news." },
+      busy_chats: { type: "array", items: { type: "string" }, description: "claim: group chats another agent is answering right now." },
     }, required: ["action"] },
   },
   {

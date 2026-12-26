@@ -4,6 +4,16 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Contact wakes (schema v33), off by default
+
+With self-waking on, a text, a group chat, an @ or a wall post can start a turn too. Off unless `innerLife.selfWake.contact` is `true` or has `"enabled": true`. Module `packages/core/src/inner-contact.ts`; settings and design in `docs/INNER-LIFE.md`, section "Contact".
+
+- `recordContact` in `xanima-core`, `brain_wake {action: "contact"}` on `xanima-server`. An alert holds a kind, a sort of sender, a chat id and a count: no text and no name.
+- `claimWake` takes `{ busyChats }` and can return a wake of kind `contact`; `wakeStatus` lists what is waiting.
+- Limits: 3 wakes a day caused by visitors, for unlimited agents too; 20 messages an hour in one chat. The owner has neither, and gets past the daily cap.
+- Additive schema bump v33 (one new table, empty while it is off).
+- Tests: `packages/core/test/inner-contact.test.ts`, `packages/server/test/self-wake.test.ts`.
+
 ### Self-waking (schema v32), off by default
 
 A want can now start a turn instead of waiting for one. Off unless `innerLife.selfWake` is `true` or has `"enabled": true`, and it needs a host that runs the pulse (`xanima-openclaw` does). Module `packages/core/src/inner-wake.ts`; settings and design in `docs/INNER-LIFE.md`, section "Self-waking".

@@ -395,7 +395,7 @@ function initSchema(db: Database.Database): void {
 }
 
 /** Current brain.db schema version (v19 = Xanima 0.1.0 belief metadata, v20 = 0.2.0 decisions + goals, v21 = 0.2.0 draft expiry / note acks / lesson merges). */
-export const SCHEMA_VERSION = 32;
+export const SCHEMA_VERSION = 33;
 
 /**
  * v19 — Xanima 0.1.0 belief metadata. Additive only (ADD COLUMN with constant
@@ -1072,6 +1072,28 @@ export function migrateV32(db: Database.Database): void {
   `);
 }
 
+/**
+ * v33: contact (inner-contact.ts). One row per chat, feed or wall an agent has been alerted
+ * about: how many messages it has received there and how many it has been told of. No message
+ * and no name is kept. Additive; empty while the feature is off.
+ */
+export function migrateV33(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_wake_contacts (
+      key       TEXT PRIMARY KEY,
+      kind      TEXT NOT NULL,
+      sender    TEXT NOT NULL,
+      chat      TEXT NOT NULL,
+      count     INTEGER NOT NULL,
+      told      INTEGER NOT NULL DEFAULT 0,
+      held      INTEGER NOT NULL DEFAULT 0,
+      ready_at  INTEGER NOT NULL,
+      window_at INTEGER NOT NULL,
+      window_n  INTEGER NOT NULL
+    );
+  `);
+}
+
 function runMigrations(db: Database.Database): void {
   const TARGET = SCHEMA_VERSION;
   const row = db.prepare("SELECT version FROM schema_version LIMIT 1").get() as { version: number } | undefined;
@@ -1390,6 +1412,9 @@ function runMigrations(db: Database.Database): void {
   }
   if (current < 32) {
     migrateV32(db);
+  }
+  if (current < 33) {
+    migrateV33(db);
   }
 
   // Refresh FTS5 update triggers to include the WHEN clauses (code-2 F1.3). Old triggers

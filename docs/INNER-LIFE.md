@@ -199,6 +199,32 @@ Every minute or so, for each agent: `claimWake(agentId, cfg)`. When it returns a
 
 A wake that is never reported back is written off after 30 minutes.
 
+### Contact (schema v33, off by default)
+
+The other thing that wakes a person: someone reached out. With `selfWake.contact` on, a text, a group chat, an @ or a post on their wall can start a turn. Module `packages/core/src/inner-contact.ts`. It works like a phone notification: the wake says that something is waiting and how to look, never who wrote or what it says. The agent opens it with its own tools, or doesn't.
+
+```json
+{ "innerLife": { "selfWake": { "enabled": true, "contact": { "enabled": true, "ownerName": "Sam", "howToCheck": { "phone": "Run `phone read` to see your texts" } } } } }
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | Must be `true` (or `"contact": true`). |
+| `ownerName` | "your owner" | How the wake names the owner, the one sender it does name. |
+| `howToCheck.phone`, `.feed` | nothing | Added to the wake: how they look. |
+| `visitorWakesPerDay` | `3` | Wakes in 24 hours that visitors can cause for each agent, also the `unlimited` ones. |
+| `chatTextsPerHour` | `20` | Messages an agent receives in one chat in an hour before new ones wait. `0` is no limit. |
+| `feedDelayMinutes` | `3` | How long an @ or a wall post waits, so several become one wake. |
+
+A host reports an alert with `recordContact(agentId, cfg, { kind, from, chat, count })`, or `brain_wake {action: "contact"}` on `xanima-server`:
+
+- `kind` is `text`, `group`, `mention` or `wall`. `from` is `owner`, `citizen` or `visitor`; it decides the limits, so the host must be sure of it.
+- `chat` is any id without spaces. `count` is how many messages that agent has received there, ever. A higher count is news. The same count never wakes anyone twice, so reporting it again every minute is fine.
+
+The next `claimWake` then returns a wake of kind `contact`. One wake covers everything that waits. It skips the rest period, because a person answers a text when it comes, but not the stop switch, the breaker or the daily cap (`dailyMax`). Pass `{ busyChats }` with the group chats someone is answering right now, and the others in them wait their turn. What a limit held back is mentioned in the next wake. The owner's messages are never held back, not by the daily cap either; only the stop switch and the breaker are above them.
+
+If the turn fails or is cut off, the message still counts as unread and is tried again.
+
 ## Schema v29 (additive)
 
 The migration adds the tables `inner_state`, `inner_needs`, `inner_moodlets`, `inner_wants`, `inner_events` and `inner_incentives`. Nothing existing is altered. A brain's inner state starts on its first tick after migration and does not replay history from before that point. `brain_reset` clears these tables.
@@ -216,3 +242,7 @@ On a brain that already has open wants written by the agent, those wants no long
 ## Schema v32 (additive)
 
 New tables: `inner_wakes`, `inner_wake_notes`, `inner_wake_state`. Nothing existing is altered, and they stay empty while self-waking is off. `brain_reset` clears them. An older engine opens a v32 brain and ignores them.
+
+## Schema v33 (additive)
+
+New table: `inner_wake_contacts`, one row per chat, feed or wall an agent was alerted about, with counts and no text or names. Nothing existing is altered, and it stays empty while contact is off. `brain_reset` clears it.
