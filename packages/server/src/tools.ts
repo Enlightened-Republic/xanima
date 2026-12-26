@@ -171,6 +171,7 @@ export const SERVICE_TOOLS = [
       from: { type: "string", enum: ["owner", "citizen", "visitor"], description: "contact: what kind of sender." },
       chat: { type: "string", description: "contact: which chat, feed or wall, as an opaque id." },
       count: { type: "integer", minimum: 1, description: "contact: messages the agent has received there, ever. A higher number is news." },
+      messages: { type: "integer", minimum: 1, description: "contact: how many messages are new, when count is a time and not a tally." },
       busy_chats: { type: "array", items: { type: "string" }, description: "claim: group chats another agent is answering right now." },
     }, required: ["action"] },
   },

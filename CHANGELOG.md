@@ -13,6 +13,7 @@ Part of self-waking, so off by default. `selfWake.together: false` turns it off 
 - Limits: `hangoutTurns` (20 each, 200 for `unlimited` agents), 6 invitations an hour, one wake toward the daily cap.
 - Additive schema bump v35 (three tables).
 - Tests: `packages/core/test/inner-together.test.ts`.
+- `recordContact` (and `brain_wake {action: "contact"}`) takes `messages`, how many are new, for a phone service whose `count` is a time. Without it the hourly breather counted milliseconds and held every second text back for an hour.
 
 ### Their own triggers, mail, and where they left off (schema v34)
 

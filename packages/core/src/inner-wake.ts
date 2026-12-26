@@ -391,7 +391,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : "");
   switch (args["action"]) {
     case "claim": return ok(claimWake(agentId, cfg, now, { busyChats: Array.isArray(args["busy_chats"]) ? args["busy_chats"].map(String) : [] }));
-    case "contact": return ok({ recorded: recordContact(agentId, cfg, { kind: s("kind"), from: s("from"), chat: s("chat"), count: args["count"] } as ContactAlert, now) });
+    case "contact": return ok({ recorded: recordContact(agentId, cfg, { kind: s("kind"), from: s("from"), chat: s("chat"), count: args["count"], ...(args["messages"] === undefined ? {} : { messages: args["messages"] }) } as ContactAlert, now) });
     case "finish": {
       if (typeof args["ok"] !== "boolean") return err("ok (true or false) is required");
       const r = finishWake(agentId, cfg, s("wake_id"), { ok: args["ok"], text: s("text"), ...(s("error") ? { error: s("error") } : {}), interrupted: args["interrupted"] === true }, now);

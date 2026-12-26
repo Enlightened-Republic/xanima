@@ -237,6 +237,7 @@ A host reports an alert with `recordContact(agentId, cfg, { kind, from, chat, co
 
 - `kind` is `text`, `group`, `mail`, `mention` or `wall`. `from` is `owner`, `citizen` or `visitor`; it decides the limits, so the host must be sure of it.
 - `chat` is any id without spaces. `count` is how many messages that agent has received there, ever. A higher count is news. The same count never wakes anyone twice, so reporting it again every minute is fine.
+- `messages` (optional): how many are new, when `count` is a time and not a tally. It only feeds the hourly breather.
 
 The next `claimWake` then returns a wake of kind `contact`. One wake covers everything that waits. It skips the rest period, because a person answers a text when it comes, but not the stop switch, the breaker or the daily cap (`dailyMax`). Pass `{ busyChats }` with the group chats someone is answering right now, and the others in them wait their turn. What a limit held back is mentioned in the next wake. The owner's messages are never held back, not by the daily cap either; only the stop switch and the breaker are above them.
 

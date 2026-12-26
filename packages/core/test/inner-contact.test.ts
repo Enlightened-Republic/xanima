@@ -49,6 +49,19 @@ describe("contact: a text wakes them and they check it themselves", () => {
     expect(wake(id, on(), T0 + H)).toBeTruthy();
   });
 
+  it("a phone that counts in times instead of texts says how many came, so the breather counts texts and not milliseconds", () => {
+    const id = start(), t = 1_790_000_000_000; // `count` only has to go up
+    for (const [i, messages] of [1, 2, 17].entries()) {
+      expect(recordContact(id, on(), text(t + i * 60_000, { messages }), T0 + i * MIN)).toBe(true);
+      expect(wake(id, on(), T0 + i * MIN), `alert ${i + 1}`).toBeTruthy();
+    }
+    recordContact(id, on(), text(t + 180_000, { messages: 1 }), T0 + 4 * MIN);
+    expect(claimWake(id, on(), T0 + 4 * MIN).wake).toBeNull(); // the 21st in an hour waits
+    // Nonsense there is one text, never fewer: it came from outside.
+    const other = start();
+    for (let i = 0; i < 4; i++) { recordContact(other, on(), text(t + i, { messages: [-5, NaN, 0.5, "9"][i] as number }), T0 + i * MIN); expect(wake(other, on(), T0 + i * MIN)).toBeTruthy(); }
+  });
+
   it("does not wait for the rest period, but never starts a second turn on top of a running one", () => {
     const id = start(), cfg = on();
     recordContact(id, cfg, text(1), T0);

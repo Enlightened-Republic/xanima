@@ -8,7 +8,8 @@
  * name, so nothing anyone writes reaches the prompt.
  *
  *   - `count` is how many messages the agent has received in that chat, ever. A higher number
- *     is something new; the same number never wakes anyone twice.
+ *     is something new; the same number never wakes anyone twice. A time does as well, with
+ *     `messages` for how many came.
  *   - One wake covers everything that is waiting.
  *   - A visitor can wake an agent only a few times a day, unlimited or not. A chat that goes
  *     back and forth too long gets a breather, unless the agent is unlimited. Letters get one for
@@ -48,7 +49,7 @@ export const CONTACT_KINDS = ["text", "group", "mail", "mention", "wall"] as con
 export const CONTACT_FROM = ["visitor", "citizen", "owner"] as const; // weakest first
 export type ContactKind = (typeof CONTACT_KINDS)[number];
 export type ContactFrom = (typeof CONTACT_FROM)[number];
-export interface ContactAlert { kind: ContactKind; from: ContactFrom; /** Which chat, as an opaque id. */ chat: string; count: number }
+export interface ContactAlert { kind: ContactKind; from: ContactFrom; /** Which chat, as an opaque id. */ chat: string; count: number; /** How many messages are new, for a source whose `count` is a time and not a tally. Unset: the difference in `count`. */ messages?: number }
 
 const num = (v: unknown, d: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : d);
 const words = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -80,6 +81,7 @@ const WAITING = "count > told";
 export function recordContactDb(db: Database.Database, c: ResolvedContact, a: ContactAlert, now: number): boolean {
   if (!a || !CONTACT_KINDS.includes(a.kind) || !CONTACT_FROM.includes(a.from) || typeof a.chat !== "string" || !a.chat || a.chat.length > 100 || !Number.isSafeInteger(a.count) || a.count < 1) return false;
   // On a feed, visitors and citizens are counted apart: one must not hide behind the other.
+  const added = (before: number) => (a.kind === "mail" ? 1 : a.messages === undefined ? a.count - before : Number.isSafeInteger(a.messages) && a.messages > 0 ? a.messages : 1);
   const key = onFeed(a.kind) ? `${a.kind}:${a.from}:${a.chat}` : `${a.kind}:${a.chat}`;
   return db.transaction((): boolean => {
     const r = db.prepare("SELECT * FROM inner_wake_contacts WHERE key = ?").get(key) as ContactRow | undefined;
@@ -96,7 +98,7 @@ export function recordContactDb(db: Database.Database, c: ResolvedContact, a: Co
     const pending = r.count > r.told, fresh = now - r.window_at >= HOUR;
     const sender = pending && CONTACT_FROM.indexOf(r.sender) > CONTACT_FROM.indexOf(a.from) ? r.sender : a.from;
     db.prepare("UPDATE inner_wake_contacts SET sender = ?, count = ?, held = 0, ready_at = ?, window_at = ?, window_n = ? WHERE key = ?")
-      .run(sender, a.count, pending && !r.held ? r.ready_at : ready, fresh ? now : r.window_at, (fresh ? 0 : r.window_n) + (a.kind === "mail" ? 1 : a.count - r.count), key);
+      .run(sender, a.count, pending && !r.held ? r.ready_at : ready, fresh ? now : r.window_at, (fresh ? 0 : r.window_n) + added(r.count), key);
     return true;
   }).immediate();
 }
