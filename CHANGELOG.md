@@ -4,6 +4,11 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### A cold embedding model no longer costs a turn its memories
+
+- The once-per-turn lookup (`brain_query` with `inject: true`) waits 0.7 s for the query's embedding instead of 2 s, then searches by words. Loading the model carries on in the background, so the next lookup is quick. Explicit searches still wait 2 s.
+- Ollama is asked to keep the embedding model loaded for 30 minutes after each use, not 5. `XANIMA_EMBEDDING_KEEP_ALIVE` changes it.
+
 ### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
 
 Part of self-waking, so off by default, and only for a host that has a world to connect.

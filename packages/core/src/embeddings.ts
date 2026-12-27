@@ -290,7 +290,7 @@ export async function fetchEmbedding(
   }
 
   if (isOllama) {
-    return await fetchOllamaEmbedding(text, model.slice("ollama/".length), startMs, log, signal);
+    return await fetchOllamaEmbedding(text, model.slice("ollama/".length), startMs, log, signal, config.embeddingKeepAlive);
   }
 
   const apiKey = config.openRouterApiKey || process.env["OPENROUTER_API_KEY"] || "";
@@ -434,6 +434,7 @@ async function fetchOllamaEmbedding(
   startMs: number,
   log?: Logger,
   signal?: AbortSignal,
+  keepAlive?: string,
 ): Promise<Float32Array | null> {
   const baseUrl = (process.env["OLLAMA_BASE_URL"] || OLLAMA_BASE_URL_DEFAULT).replace(/\/$/, "");
   const url = `${baseUrl}/api/embeddings`;
@@ -444,7 +445,7 @@ async function fetchOllamaEmbedding(
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: modelId, prompt: text.slice(0, 8000) }),
+      body: JSON.stringify({ model: modelId, prompt: text.slice(0, 8000), ...(keepAlive ? { keep_alive: keepAlive } : {}) }),
       signal: controller.signal,
     });
     clearTimeout(timeout);

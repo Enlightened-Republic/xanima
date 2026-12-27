@@ -220,6 +220,7 @@ All optional. Xanima runs with zero configuration.
 | `XANIMA_AGENT_ID` | — | Pin the server to one agent. **Leave unset for multi-agent mode** — one server for the whole fleet, each `brain_*` call then requires an `agent` argument routing it to `<DATA_DIR>/<agent>/brain.db`. |
 | `XANIMA_AGENTS` | — | Multi-agent mode only: comma-separated allowlist of accepted `agent` ids |
 | `XANIMA_EMBEDDING_MODEL` | — | e.g. `ollama/qwen3-embedding:0.6b` |
+| `XANIMA_EMBEDDING_KEEP_ALIVE` | `30m` | How long Ollama keeps that model loaded after each use. `5m` is Ollama's own default |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local embedding endpoint |
 | `OPENROUTER_API_KEY` | — | Enables remote embeddings and generative consolidation |
 | `XANIMA_NO_UPDATE_CHECK` | — | Set to disable the update check entirely |

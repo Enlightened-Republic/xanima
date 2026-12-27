@@ -451,12 +451,18 @@ function recall(
   return top;
 }
 
-async function embedQuery(query: string, cfg: BrainConfig): Promise<Float32Array | null> {
+/** How long a lookup waits for the query's embedding before it goes on by words alone. The request itself is not
+ *  cancelled: it finishes loading the model, so the next lookup is quick. */
+const EMBED_WAIT_MS = 2000;
+/** The once-per-turn lookup: the host waits only a few seconds for all of it, and a lookup that misses that loses everything. */
+const EMBED_WAIT_TURN_MS = 700;
+
+async function embedQuery(query: string, cfg: BrainConfig, waitMs = EMBED_WAIT_MS): Promise<Float32Array | null> {
   if (!query) return null;
   try {
     return await Promise.race([
       fetchEmbedding(query, cfg),
-      new Promise<null>((r) => { const t = setTimeout(() => r(null), 2000); t.unref?.(); }),
+      new Promise<null>((r) => { const t = setTimeout(() => r(null), waitMs); t.unref?.(); }),
     ]);
   } catch {
     return null;
@@ -724,7 +730,7 @@ export async function callTool(ctx: ToolContext, name: string, rawArgs: Record<s
           })].join("\n\n"));
         }
 
-        const emb = await embedQuery(query, cfg);
+        const emb = await embedQuery(query, cfg, args["inject"] === true ? EMBED_WAIT_TURN_MS : EMBED_WAIT_MS);
         const sid = ctx.sessionId(p.agentId);
         type Hit = { brain: "private" | "shared"; node: ActivatedNode };
         const hits: Hit[] = [];
