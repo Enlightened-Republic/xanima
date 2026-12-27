@@ -29,7 +29,8 @@ import { durationWords } from "./inner-continuity.js";
 import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
-import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
+import { answerDb, askedDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
+import { readVerb } from "./inner-verbs.js";
 import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { changeHabitsDb, habitsDb, practise, usedTool, type Habits, type Practice } from "./inner-habits.js";
 import { describeIntent, intentDb, keepIntentDb, type Intent } from "./inner-intent.js";
@@ -67,7 +68,7 @@ export interface SelfWakeConfig {
   /** Read by the host: a world these agents have a body in. Off by default. See docs/INNER-LIFE.md. */
   world?: WorldConfig;
 }
-export interface WorldConfig { /** Where the world answers. */ url: string; /** Name of the environment variable that holds its bearer token. */ tokenEnv?: string }
+export interface WorldConfig { /** Where the world answers. */ url: string; /** Name of the environment variable that holds its bearer token. */ tokenEnv?: string; /** A file with the token of one agent: `{agentId}` in it is that agent. */ tokenFile?: string }
 export type ResolvedSelfWake = Required<Omit<SelfWakeConfig, "agents" | "pulseSeconds" | "contact" | "world">> & { agents: string[] | null };
 
 const lower = (xs: unknown): string[] => (Array.isArray(xs) ? xs.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : []);
@@ -410,6 +411,18 @@ export function answerInvite(agentId: string, cfg: Partial<BrainConfig>, a: { pl
   const off = meetGate(agentId, cfg);
   return off ? { ok: false, error: off } : answerDb(getDb(agentId), a.planId, a.yes, a.note, now);
 }
+/** A small verb in plain words (inner-verbs.ts), done. null when it is none of these, and the words are for something else. */
+export function sayVerb(agentId: string, cfg: Partial<BrainConfig>, text: string, now = Date.now()): { ok: boolean; did?: string; why?: string } | null {
+  const v = readVerb(text, now);
+  if (!v || !selfWakeOn(cfg, agentId)) return null;
+  if (v.do === "unclear") return { ok: false, why: v.why };
+  if (v.do === "remind") { const r = addWakeNote(agentId, cfg, v.note, now); return r.ok ? { ok: true, did: `you'll be reminded ${v.when}: ${r.what}` } : { ok: false, why: r.error! }; }
+  if (v.do === "invite") { const r = invite(agentId, cfg, v.ask, now); return r.ok ? { ok: true, did: `asked ${r.people!.join(", ")}: ${r.what}, ${v.when}` } : { ok: false, why: r.error! }; }
+  const id = togetherOn(cfg, agentId) ? askedDb(getDb(agentId), v.who) : null;
+  if (!id) return null;
+  const r = answerInvite(agentId, cfg, { planId: id, yes: v.yes, ...(v.note ? { note: v.note } : {}) }, now);
+  return r.ok ? { ok: true, did: `said ${v.yes ? "yes" : "no"} to: ${r.what}` } : { ok: false, why: r.error! };
+}
 /** Call a plan off, back out of one, or go home from a hangout. */
 export function leaveTogether(agentId: string, cfg: Partial<BrainConfig>, planId: string, note?: string, now = Date.now()): MeetResult {
   const off = meetGate(agentId, cfg);
@@ -520,11 +533,12 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "intent_keep": return ok({ ok: keepIntent(agentId, cfg, (args["intent"] ?? null) as Intent | null) });
     case "habits": return ok({ habits: habitsOf(agentId, cfg) });
     case "practise": { const p = (args["practice"] ?? {}) as Record<string, unknown>; return ok({ ok: practiseAct(agentId, cfg, { id: typeof p["id"] === "string" ? p["id"].slice(0, 310) : "", ok: p["ok"] === true, ...(typeof p["what"] === "string" ? { what: p["what"] } : {}) }, now) }); }
+    case "say": return ok({ said: sayVerb(agentId, cfg, s("text"), now) });
     case "tool_used": return ok({ ok: practiseTool(agentId, cfg, s("name"), now) });
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, intent, intent_keep, habits, practise, tool_used, stop, start or status");
+    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, intent, intent_keep, habits, practise, tool_used, say, stop, start or status");
   }
 }
 

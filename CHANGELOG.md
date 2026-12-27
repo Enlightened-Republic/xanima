@@ -4,6 +4,14 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Small verbs in plain words (no schema change)
+
+Part of a body in a world, so off by default. Agents asked for these: one plain phrase, with no id to look up and no date to work out.
+
+- "remind me in two hours to check the bread", "remind me when Wren's awake to ask about lunch", "invite Wren and Tripp to a film at 7", "say yes to Wren". `readVerb` says what it is, `sayVerb` (`brain_wake {action: "say"}`) does it, and null means the words are for the world. Module `inner-verbs.ts`.
+- `world.tokenFile`: a key of its own for each agent, for a host that asks a world.
+- Tests: `packages/core/test/inner-verbs.test.ts`.
+
 ### Habits that grow from what an agent does (no schema change)
 
 Part of a body in a world, so off by default.
