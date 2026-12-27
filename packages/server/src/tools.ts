@@ -166,7 +166,7 @@ export const SERVICE_TOOLS = [
       private: { type: "boolean", description: "left_off with read: nobody but the agent and its owner can hear this conversation. Without true, only the time, the place and the weather are returned." },
       error: { type: "string", description: "finish: why the turn failed." },
       about: { type: "string", description: "left_off with read: what this turn is about, to bring to mind who and what is named in it." },
-      news: { type: "array", items: { type: "object" }, description: "left_off with read: what the host noticed for the agent, [{ id, what, says?, from? }]. Each id is told once. from only when the host can vouch for who said it: it counts as talking with them." },
+      news: { type: "array", items: { type: "object" }, description: "left_off with read: what the host noticed for the agent, [{ id, what, says?, from?, fromId? }]. Each id is told once. fromId only when the host is sure who said it: it then counts as talking with them." },
       items: { type: "array", items: { type: "object" }, description: "know: [{ kind: place | thing, name, note }]." },
       interrupted: { type: "boolean", description: "finish, with ok false: the host was stopped or restarted under the turn, so it does not count as a failure." },
       ids: { type: "array", items: { type: "string" }, description: "together_sent: the messages that were carried over." },

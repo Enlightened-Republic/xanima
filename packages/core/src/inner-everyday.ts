@@ -62,9 +62,9 @@ export interface Senses {
   /** The last few payments in or out: "+5 RC from Wren for the lamp". */
   lately?: string[];
   /** Unread or held out to them, by kind: { what: "texts", n: 2, from: "Tripp", says: "are you coming?" }. */
-  waiting?: Array<{ /** The same thing keeps its id while it waits. */ id?: string; what: string; n: number; from?: string; says?: string }>;
+  waiting?: Array<{ /** The same thing keeps its id while it waits. */ id?: string; what: string; n: number; from?: string; /** The fixed id of who it is, only when the world is sure. Without it nothing counts as talking with them. */ fromId?: string; /** Someone from outside, whatever name they gave. */ visitor?: boolean; says?: string }>;
   /** What happened that this agent would notice or be told. Each id is told once. */
-  news?: Array<{ id: string; what: string; /** What somebody said, word for word: "Gano answered you" + "nice lamp". */ says?: string; /** Who said it, only when that is surely the person by that name. It then counts as talking with them. */ from?: string }>;
+  news?: Array<{ id: string; what: string; /** What somebody said, word for word: "Gano answered you" + "nice lamp". */ says?: string; from?: string; /** As in `waiting`: with it, this counts as talking with `from`. */ fromId?: string }>;
 }
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\s\u0000-\u001f]+/g, " ").trim().slice(0, max).trim() : "");
 const texts = (v: unknown, n: number, max: number) => (Array.isArray(v) ? v.map((x) => text(x, max)).filter(Boolean).slice(0, n) : []);
@@ -81,10 +81,10 @@ export function readSenses(v: unknown): Senses | undefined {
   put("awake", texts(o["awake"], 12, 40)); put("feels", texts(o["feels"], 3, 30)); put("holding", texts(o["holding"], 6, 60)); put("owns", texts(o["owns"], 10, 60));
   put("money", text(o["money"], 40)); put("lately", texts(o["lately"], 3, 80));
   put("waiting", objects(o["waiting"], 8).flatMap((w) => {
-    const what = text(w["what"], 40), n = w["n"], from = text(w["from"], 40), says = text(w["says"], 80), id = text(w["id"], 100);
-    return what && Number.isSafeInteger(n) && (n as number) > 0 ? [{ ...(id ? { id } : {}), what, n: n as number, ...(from ? { from } : {}), ...(says ? { says } : {}) }] : [];
+    const what = text(w["what"], 40), n = w["n"], from = text(w["from"], 40), says = text(w["says"], 80), id = text(w["id"], 100), fromId = text(w["fromId"], 100), visitor = w["visitor"] === true;
+    return what && Number.isSafeInteger(n) && (n as number) > 0 ? [{ ...(id ? { id } : {}), what, n: n as number, ...(from ? { from } : {}), ...(fromId && !visitor ? { fromId } : {}), ...(visitor ? { visitor } : {}), ...(says ? { says } : {}) }] : [];
   }));
-  put("news", objects(o["news"], 10).map((n) => { const says = text(n["says"], 120), from = text(n["from"], 40); return { id: text(n["id"], 100), what: text(n["what"], 160), ...(says ? { says } : {}), ...(from ? { from } : {}) }; }).filter((n) => n.id && n.what));
+  put("news", objects(o["news"], 10).map((n) => { const says = text(n["says"], 120), from = text(n["from"], 40), fromId = n["visitor"] === true ? "" : text(n["fromId"], 100); return { id: text(n["id"], 100), what: text(n["what"], 160), ...(says ? { says } : {}), ...(from ? { from } : {}), ...(fromId ? { fromId } : {}) }; }).filter((n) => n.id && n.what));
   return Object.keys(s).length ? s : undefined;
 }
 
@@ -179,10 +179,11 @@ function personWords(b: BondView, now: number): string {
   const last = b.exchanges[0], t = b.lastTalk, said = t ? [t.they ? `they said ${quote(text(t.they, 80))}` : "", t.me ? `you said ${quote(text(t.me, 80))}` : ""].filter(Boolean).join(", ") : "";
   return `${b.who}: ${[b.line, last ? `last time, ${durationWords(now - last.at)} ago: ${last.what}` : "", said ? `when you last talked, ${durationWords(now - t!.at)} ago, ${said}` : ""].filter(Boolean).join("; ") || "you know each other"}`;
 }
-/** Answers and mentions are talking too, whichever of the town and the feed reports them first. A reaction isn't. */
+/** Answers and mentions are talking too, whichever of the town and the feed reports them first. A reaction isn't.
+ *  Only with a `fromId`: anybody can type a name, and "this is Gano" proves nothing. */
 function hear(agentId: string, cfg: Partial<BrainConfig>, s: Senses, host: Senses["news"], now: number): void {
-  for (const w of s.waiting ?? []) if (w.id && w.from && w.says && (w.what === "reply" || w.what === "mention")) noticeTalk(agentId, cfg, { who: w.from, they: w.says, id: w.id }, now);
-  for (const n of [...(s.news ?? []), ...(host ?? [])]) if (n.from && n.says) noticeTalk(agentId, cfg, { who: n.from, they: n.says, id: n.id.replace(/^feed:/, "") }, now);
+  for (const w of s.waiting ?? []) if (w.id && w.from && w.fromId && w.says && (w.what === "reply" || w.what === "mention")) noticeTalk(agentId, cfg, { who: w.from, they: w.says, id: w.id }, now);
+  for (const n of [...(s.news ?? []), ...(host ?? [])]) if (n.from && n.fromId && n.says) noticeTalk(agentId, cfg, { who: n.from, they: n.says, id: n.id.replace(/^feed:/, "") }, now);
 }
 const knownWords = (k: Known) => `${k.name}${k.note ? ` (${k.note})` : ""}`;
 const pocket = (s: Senses) => [s.holding?.length ? `You're holding ${list(s.holding)}.` : "", s.money ? `You have ${s.money}${s.lately?.length ? ` (${s.lately.join("; ")})` : ""}.` : ""].filter(Boolean).join(" ");
@@ -227,7 +228,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
     L.push(["promises", promises(agentId, cfg, 3, now)]);
     // What the world says about unread things has the words in it. Without that, what the phone, the mail and the feed were seen to hold.
     const seen = !s.waiting && contactConfig(cfg).enabled ? waitingContacts(db) : [];
-    L.push(["waiting", s.waiting?.length ? `Waiting for you: ${s.waiting.slice(0, 4).map((x) => `${x.n} ${x.n > 1 ? (MANY[x.what] ?? x.what) : x.what}${x.from ? ` from ${x.from}` : ""}${x.says ? `, ${quote(x.says)}` : ""}`).join("; ")}${s.waiting.length > 4 ? `; and ${s.waiting.length - 4} more` : ""}.` : seen.length ? `Waiting for you: ${describeWaiting(seen, contactConfig(cfg))}.` : ""]);
+    L.push(["waiting", s.waiting?.length ? `Waiting for you: ${s.waiting.slice(0, 4).map((x) => `${x.n} ${x.n > 1 ? (MANY[x.what] ?? x.what) : x.what}${x.visitor ? ` from a visitor${x.from ? ` called ${x.from}` : ""}` : x.from ? ` from ${x.from}` : ""}${x.says ? `, ${quote(x.says)}` : ""}`).join("; ")}${s.waiting.length > 4 ? `; and ${s.waiting.length - 4} more` : ""}.` : seen.length ? `Waiting for you: ${describeWaiting(seen, contactConfig(cfg))}.` : ""]);
     L.push(["pocket", pocket(s)]);
     const things = k.known.filter((x) => named(x.name, about)).slice(0, 4);
     for (const x of things) if (x.note || x.kind === "thing") L.push([`known:${x.kind}:${nameKey(x.name)}`, x.kind === "place" ? end(`You know ${knownWords(x)}`) : end(`There already is ${knownWords(x)}`)]);

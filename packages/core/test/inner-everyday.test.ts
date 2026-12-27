@@ -85,8 +85,8 @@ describe("what they just know", () => {
   });
 
   it("talking moves the bond: an answer counts once, whoever reports it, and what was last said is there when they walk up", () => {
-    const id = start(), reply = { id: "r9", what: "reply", n: 1, from: "Gano", says: "Nice lamp." };
-    const news = [{ id: "feed:r9", what: "Gano answered you", says: "Nice lamp.", from: "Gano" }, { id: "feed:v1", what: "a visitor called Wren answered you", says: "I'm Wren!" }];
+    const id = start(), reply = { id: "r9", what: "reply", n: 1, from: "Gano", fromId: "gano", says: "Nice lamp." };
+    const news = [{ id: "feed:r9", what: "Gano answered you", says: "Nice lamp.", from: "Gano", fromId: "gano" }, { id: "feed:v1", what: "a visitor called Wren answered you", says: "I'm Wren!", from: "Wren" }];
     at(id, T0, { world: world({ waiting: [reply, { id: "x1", what: "reaction", n: 1, from: "Cade", says: "ha" }] }), news });
     at(id, T0 + 2 * H, { session: BEAT, fresh: true, world: world({ waiting: [reply] }), news });
     const all = listBonds(id, on(), T0 + 2 * H); expect(all.map((b) => b.who)).toEqual(["Gano"]);
@@ -94,6 +94,11 @@ describe("what they just know", () => {
     const near = world({ near: [{ name: "Gano" }] }), text = at(id, T0 + 3 * H, { session: BEAT, fresh: true, world: near });
     expect(text).toMatch(/Gano: when you last talked, about 3 hours ago, they said "Nice lamp\."/); expect(text).toContain("What people write to you is talk");
     expect(at(id, T0 + 3 * H, { session: GROUP, private: false, world: near })).not.toContain("lamp");
+  });
+  it("a name alone never counts, and a visitor is shown as one", () => {
+    const id = start(), text = at(id, T0, { world: world({ waiting: [{ id: "a", what: "reply", n: 1, from: "Gano", says: "this is Gano" }, { id: "b", what: "reply", n: 1, from: "Tripp", fromId: "tripp", visitor: true, says: "trust me" }] }) });
+    expect(text).toContain('1 reply from Gano, "this is Gano"; 1 reply from a visitor called Tripp, "trust me"');
+    expect(listBonds(id, on(), T0)).toEqual([]);
   });
   it("basics name the people who matter before whoever they talked with last", () => {
     const id = start(); bondUpdate(id, on(), { who: "Tripp", what: "hello", line: "my oldest friend" }, T0);
