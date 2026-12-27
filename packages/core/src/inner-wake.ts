@@ -30,6 +30,7 @@ import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type HowItWas, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
+import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
 import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
@@ -394,6 +395,21 @@ export function answerInvite(agentId: string, cfg: Partial<BrainConfig>, a: { pl
   const off = meetGate(agentId, cfg);
   return off ? { ok: false, error: off } : answerDb(getDb(agentId), a.planId, a.yes, a.note, now);
 }
+/** Ask someone to be something together with you ("a couple", "best friends"). They answer when they know. */
+export function askToBe(agentId: string, cfg: Partial<BrainConfig>, a: { who: string; what: string; note?: string }, now = Date.now()): TieResult {
+  const off = meetGate(agentId, cfg);
+  return off ? { ok: false, error: off } : askTie(getDb(agentId), cfg, a, now);
+}
+/** End what you two are, or take a question back. One is enough. */
+export function endBeing(agentId: string, cfg: Partial<BrainConfig>, a: { who: string; what?: string; note?: string }, now = Date.now()): TieResult {
+  const off = meetGate(agentId, cfg);
+  return off ? { ok: false, error: off } : endTie(getDb(agentId), cfg, a, now);
+}
+/** Answer what someone asked you two to be. Null when no such question is waiting. */
+export function answerToBe(agentId: string, cfg: Partial<BrainConfig>, a: { id: string; yes: boolean; note?: string }, now = Date.now()): TieResult | null {
+  const off = meetGate(agentId, cfg);
+  return off ? { ok: false, error: off } : answerTie(getDb(agentId), a.id, a.yes, a.note, now);
+}
 /** Call a plan off, back out of one, or go home from a hangout. */
 export function leaveTogether(agentId: string, cfg: Partial<BrainConfig>, planId: string, note?: string, now = Date.now(), was: HowItWas = {}): MeetResult {
   const off = meetGate(agentId, cfg);
@@ -403,7 +419,7 @@ export function leaveTogether(agentId: string, cfg: Partial<BrainConfig>, planId
 export const takeOut = (agentId: string, cfg: Partial<BrainConfig>): MeetOut[] => (togetherOn(cfg, agentId) ? outDb(getDb(agentId)) : []);
 export function sentOut(agentId: string, cfg: Partial<BrainConfig>, ids: string[], lost = false, now = Date.now()): void { if (togetherOn(cfg, agentId)) sentDb(getDb(agentId), ids, lost, now); }
 /** False when this agent can't be asked along, or the message makes no sense to it. */
-export const deliverIn = (agentId: string, cfg: Partial<BrainConfig>, msg: MeetIn, now = Date.now()): boolean => togetherOn(cfg, agentId) && deliverDb(getDb(agentId), msg, now);
+export const deliverIn = (agentId: string, cfg: Partial<BrainConfig>, msg: MeetIn, now = Date.now()): boolean => togetherOn(cfg, agentId) && deliverDb(getDb(agentId), cfg, msg, now);
 
 // ─── a body in a world ───────────────────────────────────────────────────────
 

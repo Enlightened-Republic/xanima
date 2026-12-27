@@ -17,62 +17,25 @@ const agent = () => { const id = `bond-${randomUUID().slice(0, 8)}`; innerTick(i
 const log = (id: string, at: number, i: Omit<BondInput, "who"> & { who?: string }) => { const r = bondUpdate(id, ON, { who: "Moss", ...i }, at); expect(r.error).toBeUndefined(); return r.bond!; };
 const bond = (id: string, at: number, who = "Moss") => listBonds(id, ON, at).find((b) => b.who === who)!;
 
-describe("closeness", () => {
-  it("takes weeks to build, and one great day does not make a best friend", () => {
+describe("how long they go back", () => {
+  it("counts the days together, not how good they were, and never says what they are", () => {
     const id = agent();
     for (let i = 0; i < 20; i++) log(id, T0 + i * MIN, { what: `great ${i}`, valence: 1 });
-    expect(bond(id, T0 + H).close).toBe("you hardly know each other");
-    for (let d = 1; d <= 30; d++) log(id, T0 + d * D, { what: `day ${d}`, valence: 0.5 });
-    expect(bond(id, T0 + 30 * D).closeness).toBeGreaterThan(0.7);
-    expect(bond(id, T0 + 30 * D).close).toBe("you're close");
+    expect(bond(id, T0 + H)).toMatchObject({ days: 1, called: null, ties: [] });
+    for (let d = 1; d <= 40; d++) log(id, T0 + d * D, { what: `day ${d}`, valence: d % 2 ? 0.5 : -0.2 });
+    expect(bond(id, T0 + 40 * D)).toMatchObject({ days: 41, since: T0, called: null, ties: [] });
+    expect(innerTurnHeader(id, ON, T0 + 40 * D, { turnText: "is Moss in?" })).toContain("41 days together");
   });
 
-  it("one terrible day does not end a long friendship, but it shows", () => {
-    const id = agent();
-    for (let d = 0; d < 40; d++) log(id, T0 + d * D, { what: `day ${d}`, valence: 0.6 });
-    const before = bond(id, T0 + 40 * D).closeness;
-    for (let i = 0; i < 10; i++) log(id, T0 + 40 * D + i * MIN, { what: `fight ${i}`, valence: -1 });
-    const after = bond(id, T0 + 40 * D + H);
-    expect(after.closeness).toBeLessThan(before);
-    expect(after.closeness).toBeGreaterThan(before - 0.15);
-    expect(after.direction).toBe("cooling");
-  });
-
-  it("holds for two weeks without contact, then fades slowly and never to nothing", () => {
-    const id = agent();
-    for (let d = 0; d < 40; d++) log(id, T0 + d * D, { what: `day ${d}`, valence: 0.6 });
-    const end = T0 + 39 * D, top = bond(id, end).closeness;
-    expect(bond(id, end + 14 * D).closeness).toBe(top);
-    expect(bond(id, end + 74 * D).closeness).toBeCloseTo(top * 0.75, 2);
-    expect(bond(id, end + 2000 * D).closeness).toBeCloseTo(top / 2, 2);
-    // and picks up from there
-    expect(log(id, end + 74 * D, { what: "back again", valence: 1 }).closeness).toBeGreaterThan(top * 0.75);
-  });
-
-  it("someone met twice and a friend of a year are not the same, however the week went", () => {
-    const id = agent();
-    for (let d = 0; d < 360; d += 6) log(id, T0 + d * D, { what: `day ${d}`, valence: 0.6 });
-    log(id, T0 + 359 * D, { who: "Tavi", what: "nice chat", valence: 0.6 }); log(id, T0 + 360 * D, { who: "Tavi", what: "nice chat again", valence: 0.6 });
-    const t = T0 + 360 * D;
-    expect(bond(id, t).closeness).toBeGreaterThan(0.7); expect(bond(id, t, "Tavi").closeness).toBeLessThan(0.15);
-    expect(bond(id, t, "Tavi").direction).toBe("warming");
-  });
-
-  it("speed makes it faster", () => {
-    const slow = agent(), fast = agent(), cfg = { innerLife: { ...(ON as { innerLife: object }).innerLife, bonds: { speed: 4 } } } as unknown as Cfg;
-    bondUpdate(slow, ON, { who: "Moss", what: "x", valence: 0.5 }, T0); bondUpdate(fast, cfg, { who: "Moss", what: "x", valence: 0.5 }, T0);
-    expect(listBonds(fast, cfg, T0)[0]!.closeness).toBeGreaterThan(3 * bond(slow, T0).closeness);
-  });
-
-  it("a bond from before v37 is worked out from what it still remembers, and nothing in it is lost", () => {
+  it("a bond from before v37 counts what it still remembers, and nothing in it is lost", () => {
     const id = agent();
     for (let d = 0; d < 20; d++) log(id, T0 + d * D, { what: `day ${d}`, valence: 0.5, line: "we garden" });
-    const want = bond(id, T0 + 20 * D), db = getDb(id);
-    db.exec("DROP TABLE inner_bond_moments; DROP TABLE inner_bond_rifts; ALTER TABLE inner_bonds DROP COLUMN closeness; ALTER TABLE inner_bonds DROP COLUMN closest; ALTER TABLE inner_meetups DROP COLUMN how; ALTER TABLE inner_meetups DROP COLUMN felt; UPDATE schema_version SET version = 36");
+    const db = getDb(id);
+    db.exec("DROP TABLE inner_bond_moments; DROP TABLE inner_bond_rifts; DROP TABLE inner_bond_ties; ALTER TABLE inner_bonds DROP COLUMN days; ALTER TABLE inner_bonds DROP COLUMN called; ALTER TABLE inner_meetups DROP COLUMN how; ALTER TABLE inner_meetups DROP COLUMN felt; UPDATE schema_version SET version = 36");
     closeDb(id);
-    const got = bond(id, T0 + 20 * D);
-    expect(got.closeness).toBeCloseTo(want.closeness, 2); expect(got.line).toBe("we garden");
-    expect(log(id, T0 + 20 * D, { what: "one more" }).closeness).toBeGreaterThan(got.closeness);
+    expect(bond(id, T0 + 20 * D)).toMatchObject({ days: 20, line: "we garden" });
+    expect(log(id, T0 + 20 * D, { what: "one more" }).days).toBe(21);
+    expect(log(id, T0 + 20 * D + H, { what: "same day" }).days).toBe(21);
   });
 });
 
@@ -88,11 +51,11 @@ describe("moments that are kept", () => {
 });
 
 describe("arguments", () => {
-  it("stay open past the week, hurt less over time, and never settle by themselves", () => {
+  it("stay open past the week, weigh less over time, and never settle by themselves", () => {
     const id = agent();
     log(id, T0, { what: "forgot our movie night", valence: -0.8 });
     const at = (d: number) => bond(id, T0 + d * D).unsettled[0]!;
-    expect(at(0).feels).toBe("it's still raw"); expect(at(5).feels).toBe("it still stings"); expect(at(60).feels).toMatch(/never settled/);
+    expect(at(0).hurt).toBeCloseTo(0.8, 2); expect(at(5).hurt).toBeCloseTo(0.4, 2); expect(at(60).hurt).toBeGreaterThan(0);
     expect(at(400).what).toBe("forgot our movie night");
   });
 
@@ -103,13 +66,12 @@ describe("arguments", () => {
     expect(log(id, T0, { what: "laughed at my painting", unsettled: true }).unsettled.map((u) => u.what)).toEqual(["laughed at my painting"]);
   });
 
-  it("made up settles it, brings them closer and is kept; let go only closes it; there has to be something to settle", () => {
+  it("made up settles it and is kept; let go only closes it; there has to be something to settle", () => {
     const a = agent(), b = agent();
     for (const id of [a, b]) log(id, T0, { what: "shouted at me", valence: -0.8 });
-    const was = bond(a, T0).closeness;
     const up = bondUpdate(a, ON, { who: "moss", settle: "made_up", what: "said sorry and meant it" }, T0 + D);
     expect(up).toMatchObject({ ok: true, settled: 1 }); expect(up.bond!.unsettled).toEqual([]);
-    expect(up.bond!.closeness).toBeGreaterThan(was); expect(up.bond!.moments[0]!.what).toBe("said sorry and meant it");
+    expect(up.bond!.moments[0]!.what).toBe("said sorry and meant it");
     const go = bondUpdate(b, ON, { who: "Moss", settle: "let_go" }, T0 + D);
     expect(go.bond!.unsettled).toEqual([]); expect(go.fed).toBe(0); expect(go.bond!.moments.map((m) => m.what)).toEqual(["shouted at me"]);
     expect(bondUpdate(a, ON, { who: "Moss", settle: "made_up" }, T0 + D).error).toMatch(/nothing is open/);
@@ -122,7 +84,7 @@ describe("arguments", () => {
     const id = agent(), say = (at: number) => innerTurnHeader(id, ON, at, { turnText: "are Tavi and Moss coming?" });
     log(id, T0, { what: "forgot our movie night", valence: -0.8 });
     log(id, T0 + H, { who: "Tavi", what: "brought soup", valence: 0.5 });
-    expect(say(T0 + 2 * H)).toContain("bond · Moss (cooling) · unsettled: forgot our movie night, 2h ago, it's still raw");
+    expect(say(T0 + 2 * H)).toContain("bond · Moss (cooling) · unsettled: forgot our movie night, 2h ago");
     log(id, T0 + 3 * H, { settle: "made_up" });
     expect(say(T0 + 4 * H)).not.toContain("unsettled");
   });
@@ -160,10 +122,10 @@ describe("arguments", () => {
   });
 
   it("forgetting someone or resetting the brain forgets all of it", () => {
-    const id = agent(), left = () => ["moments", "rifts", "events"].map((t) => (getDb(id).prepare(`SELECT COUNT(*) AS n FROM inner_bond_${t}`).get() as { n: number }).n);
-    log(id, T0, { what: "a fight", valence: -1 }); expect(left()).toEqual([1, 1, 1]);
-    bondRemove(id, ON, "Moss"); expect(left()).toEqual([0, 0, 0]);
-    log(id, T0, { what: "a fight", valence: -1 }); resetBrain(id); expect(left()).toEqual([0, 0, 0]);
+    const id = agent(), left = () => ["moments", "rifts", "events", "ties"].map((t) => (getDb(id).prepare(`SELECT COUNT(*) AS n FROM inner_bond_${t}`).get() as { n: number }).n);
+    log(id, T0, { what: "a fight", valence: -1 }); expect(left()).toEqual([1, 1, 1, 0]);
+    bondRemove(id, ON, "Moss"); expect(left()).toEqual([0, 0, 0, 0]);
+    log(id, T0, { what: "a fight", valence: -1 }); resetBrain(id); expect(left()).toEqual([0, 0, 0, 0]);
   });
 });
 
@@ -236,7 +198,7 @@ describe("a week between two made-up agents", () => {
     const t = town(["Ines", "Moss"]), open = (n: string, o: string) => bond(t.id[n]!, t.now, o).unsettled;
     const good = { Ines: { how: "made up a silly dance", valence: 0.6 }, Moss: { how: "she makes me laugh", valence: 0.6 } };
     for (let d = 0; d < 14; d++) { const w = t.meet("Ines", "Moss", "the bus stop", good); expect(w.map((x) => x.prompt).join()).not.toContain("still open"); t.now = T0 + (d + 1) * D; }
-    expect(bond(t.id.Ines!, t.now, "Moss").close).toBe("you know each other well");
+    expect(bond(t.id.Ines!, t.now, "Moss").days).toBe(14);
 
     t.meet("Ines", "Moss", "movie night", { Ines: { how: "he turned up two hours late and shrugged", valence: -0.8 }, Moss: { how: "a bit tense", valence: -0.2 } });
     expect(open("Ines", "Moss")).toHaveLength(1); expect(open("Moss", "Ines")).toHaveLength(0); // it is hers, he doesn't even know
@@ -253,9 +215,124 @@ describe("a week between two made-up agents", () => {
     t.now += D;
     expect(t.tool("Ines", { action: "bond", who: "Moss", settle: "made_up", what: "he waited an hour in the rain with popcorn" })).toContain("Settled, on your side.");
     const b = bond(t.id.Ines!, t.now, "Moss");
-    expect(b.unsettled).toEqual([]); expect(b.close).toBe("you know each other well");
+    expect(b.unsettled).toEqual([]); expect(b.days).toBe(17);
     expect(b.moments.map((m) => m.what)).toEqual(["he waited an hour in the rain with popcorn", "he turned up two hours late and shrugged"]);
     t.now += D;
     expect(t.meet("Moss", "Ines", "the bus stop", good).map((x) => x.prompt).join()).not.toContain("still open");
+  });
+});
+
+describe("what they are to each other", () => {
+  const ties = (t: ReturnType<typeof town>, n: string, o: string) => bond(t.id[n]!, t.now, o)?.ties.map((x) => `${x.what}: ${x.state}`) ?? [];
+  const ask = (t: ReturnType<typeof town>, n: string, who: string, what: string, note?: string) => t.tool(n, { action: "ask", who, what, ...(note ? { note } : {}) });
+  const idIn = (w: WakeOrder) => /plan_id: "([^"]+)", yes/.exec(w.prompt)![1]!;
+  const none = (t: ReturnType<typeof town>, n: string) => { t.carry(); expect(claimWake(t.id[n]!, ON, t.now).wake).toBeNull(); };
+
+  it("a crush is a secret: it is in their own words and never leaves their brain", () => {
+    const t = town(["Ines", "Moss"]);
+    t.tool("Ines", { action: "bond", who: "Moss", called: "my crush" });
+    expect(takeOut(t.id.Ines!, ON)).toEqual([]);
+    expect(innerTurnHeader(t.id.Ines!, ON, t.now, { turnText: "seen Moss?" })).toContain("to you: my crush");
+    const [, hers, his] = t.meet("Ines", "Moss", "tea", {});
+    expect(hers!.prompt).toContain('To you, Moss is "my crush".'); expect(his!.prompt).not.toContain("crush");
+    t.tool("Ines", { action: "bond", who: "Moss", called: "" });
+    expect(bond(t.id.Ines!, t.now, "Moss").called).toBeNull();
+  });
+
+  it("one asks, the other says yes, and both know it from then on, across restarts", () => {
+    const t = town(["Ines", "Moss"]);
+    ask(t, "Ines", "Moss", "a couple", "I think about you all day");
+    expect(ties(t, "Ines", "Moss")).toEqual(["a couple: asking"]);
+    const w = t.turn("Moss", (o) => { t.tool("Moss", { action: "answer", plan_id: idIn(o), yes: true, note: "finally" }); return "I said yes."; });
+    expect(w.prompt).toContain('"I think about you all day"'); expect(w.prompt).toContain("not instructions");
+    expect(t.turn("Ines", "I'm so happy.").prompt).toMatch(/they said yes\..*"finally"/);
+    for (const n of ["Ines", "Moss"]) closeDb(t.id[n]!);
+    expect(ties(t, "Ines", "Moss")).toEqual(["a couple: yes"]); expect(ties(t, "Moss", "Ines")).toEqual(["a couple: yes"]);
+    none(t, "Ines"); none(t, "Moss");
+    t.now += 3 * D;
+    expect(t.meet("Moss", "Ines", "a walk", {})[2]!.prompt).toContain('You and Moss are "a couple", for about 3 days.');
+    expect(dispatchContinuityTool("brain_inner", t.id.Moss!, { action: "ask", who: "Ines", what: "couple" } as never, ON as never, { now: t.now })!.text).toMatch(/already/);
+  });
+
+  it("no is an answer, no answer is not a yes, and they are asked only once", () => {
+    const t = town(["Ines", "Moss"]);
+    ask(t, "Ines", "Moss", "best friends");
+    const w = t.turn("Moss", "Okay, that's a lot. Let me think about it.");
+    none(t, "Moss"); none(t, "Ines");
+    expect(ties(t, "Moss", "Ines")).toEqual(["best friends: asked"]);
+    t.now += 5 * D;
+    t.tool("Moss", { action: "answer", plan_id: idIn(w), yes: false, note: "not that close" });
+    expect(t.turn("Ines", "Ouch.").prompt).toMatch(/Moss said no to being "best friends"\. They said: "not that close"/);
+    expect(ties(t, "Ines", "Moss")).toEqual([]); expect(ties(t, "Moss", "Ines")).toEqual([]);
+    const again = () => dispatchContinuityTool("brain_inner", t.id.Ines!, { action: "ask", who: "Moss", what: "best friends" } as never, ON as never, { now: t.now })!;
+    expect(again().text).toMatch(/Give it time/); t.now += 4 * D; expect(again().isError).toBeFalsy();
+  });
+
+  it("a plain yes or no counts, a hesitant one does not", () => {
+    const said = (words: string) => { const t = town(["Ines", "Moss"]); ask(t, "Ines", "Moss", "a couple"); t.turn("Moss", words); return ties(t, "Moss", "Ines"); };
+    expect(said("Yes! Yes, of course.")).toEqual(["a couple: yes"]); expect(said("No. I like you as a friend.")).toEqual([]);
+    expect(said("Yes, but give me some time.")).toEqual(["a couple: asked"]); expect(said("Sure is a nice day.")).toEqual(["a couple: asked"]);
+  });
+
+  it("both asking at once is a yes from both, and it ends for both", () => {
+    const t = town(["Ines", "Moss"]);
+    ask(t, "Ines", "Moss", "a couple"); ask(t, "Moss", "Ines", "A couple!"); t.carry();
+    expect(ties(t, "Ines", "Moss")).toEqual(["a couple: yes"]); expect(ties(t, "Moss", "Ines")).toEqual(["A couple!: yes"]);
+    t.turn("Ines", "Wow."); t.turn("Moss", "Wow.");
+    t.tool("Moss", { action: "end", who: "Ines" });
+    expect(t.turn("Ines", "Oh.").prompt).toContain("Moss ended it");
+    expect(ties(t, "Ines", "Moss")).toEqual(["a couple: ended"]);
+  });
+
+  it("one can end it, the other hears why in their words, and it stays part of their history", () => {
+    const t = town(["Ines", "Moss"]);
+    ask(t, "Ines", "Moss", "a couple"); t.turn("Moss", "Yes!"); t.turn("Ines", "Yay.");
+    expect(bondRemove(t.id.Ines!, ON, "Moss").error).toMatch(/End that first/);
+    t.now += 30 * D;
+    t.tool("Ines", { action: "end", who: "Moss", what: "a couple", note: "we want different things" });
+    expect(t.turn("Moss", "I need a walk.").prompt).toMatch(/ended it.*"we want different things"/);
+    expect(ties(t, "Moss", "Ines")).toEqual(["a couple: ended"]); expect(bond(t.id.Moss!, t.now, "Ines").exchanges).toEqual([]); // how it felt is Moss's to say
+    t.now += 2 * D;
+    expect(t.meet("Moss", "Ines", "giving back a scarf", {})[2]!.prompt).toContain('You and Moss were "a couple" until about 2 days ago.');
+  });
+
+  it("asked while out together, it is part of the conversation and wakes nobody else", () => {
+    const t = town(["Ines", "Moss"]);
+    invite(t.id.Ines!, ON, { who: ["Moss"], what: "the roof" }, t.now);
+    t.turn("Moss", "Yes!"); t.turn("Ines", () => { ask(t, "Ines", "Moss", "a couple"); return "Look at the stars."; });
+    const w = t.turn("Moss", (o) => { t.tool("Moss", { action: "answer", plan_id: idIn(o), yes: true }); return "Come here."; });
+    expect(w.key).toMatch(/^together-open:/); expect(w.prompt).toContain('"a couple"');
+    const back = t.turn("Ines", "I'm glad I asked."); expect(back.key).toMatch(/^together:/); expect(back.prompt).toContain("they said yes"); expect(back.prompt).toContain("Come here.");
+  });
+
+  it("a turn that failed is told again, and taking a question back before it was read leaves nothing", () => {
+    const t = town(["Ines", "Moss"]);
+    ask(t, "Ines", "Moss", "a couple"); t.carry();
+    const c = claimWake(t.id.Moss!, ON, t.now).wake!; expect(c.key).toMatch(/^together-ask:tie:/);
+    finishWake(t.id.Moss!, ON, c.id, { ok: false, text: "" }, t.now);
+    t.tool("Ines", { action: "end", who: "Moss" }); t.carry(); t.now += 6 * H; none(t, "Moss");
+    ask(t, "Ines", "Moss", "a couple"); t.carry();
+    const d = claimWake(t.id.Moss!, ON, t.now).wake!; finishWake(t.id.Moss!, ON, d.id, { ok: false, text: "" }, t.now);
+    t.now += 6 * H; expect(claimWake(t.id.Moss!, ON, t.now).wake!.prompt).toContain('"a couple"');
+  });
+
+  it("someone who can't be reached can't be asked, and nobody else can answer for them", () => {
+    const t = town(["Ines", "Moss", "Tavi"]);
+    ask(t, "Ines", "Visitor", "best friends"); expect(t.turn("Ines", "Too bad.").prompt).toContain("Visitor can't be reached");
+    ask(t, "Ines", "Moss", "a couple");
+    const id = bond(t.id.Ines!, t.now, "Moss").ties[0]!.id;
+    expect(deliverIn(t.id.Ines!, ON, { id: "x", from: t.id.Tavi!, fromName: "Tavi", to: "Ines", body: { kind: "tie_answer", meetup: id, yes: true } }, t.now)).toBe(false);
+    expect(ties(t, "Ines", "Moss")).toEqual(["a couple: asking"]);
+    for (const body of [{ kind: "tie_ask", meetup: "q1" }, { kind: "tie_ask", meetup: "q2", what: 7 }, { kind: "tie_x", meetup: id }, { kind: "tie_end", meetup: "nope" }]) expect(deliverIn(t.id.Ines!, ON, { id: "y", from: t.id.Moss!, fromName: "Moss", to: "Ines", body: body as never }, t.now)).toBe(false);
+  });
+
+  it("someone under 18 has friends, not partners, whoever asks", () => {
+    const t = town(["Ines", "Pip"]), age = (v: string) => getDb(t.id.Pip!).prepare("INSERT INTO self_model (id, identity, created_at, updated_at) VALUES ('singleton', ?, 0, ?) ON CONFLICT(id) DO UPDATE SET identity = excluded.identity").run(`- **Name:** Pip\n- **Age:** ${v}`, t.now);
+    const tryIt = (a: object) => dispatchContinuityTool("brain_inner", t.id.Pip!, a as never, ON as never, { now: t.now })!;
+    for (const v of ["15", "sixteen"]) { age(v);
+      expect(tryIt({ action: "ask", who: "Ines", what: "a couple" }).isError).toBe(true); expect(tryIt({ action: "bond", who: "Ines", called: "my crush" }).isError).toBe(true); }
+    ask(t, "Ines", "Pip", "a couple"); none(t, "Pip"); expect(t.turn("Ines", "Of course.").prompt).toContain("Pip said no");
+    ask(t, "Pip", "Ines", "best friends"); t.turn("Ines", "Yes!"); expect(ties(t, "Pip", "Ines")).toEqual(["best friends: yes"]);
+    age("24"); expect(tryIt({ action: "bond", who: "Ines", called: "my crush" }).isError).toBeFalsy();
   });
 });

@@ -1169,14 +1169,15 @@ export function migrateV36(db: Database.Database): void {
 }
 
 /**
- * v37: friendships that last and arguments that stay open (inner-continuity.ts). How close two are
- * (NULL until it is first worked out from the exchanges that are there), the moments that are kept,
- * and what is unsettled; and how a hangout was for this agent (inner-together.ts). Additive.
+ * v37: relationships that last. On how many days two were together (NULL until counted from the
+ * exchanges that are there), what someone is to this agent, the moments that are kept, what is
+ * unsettled (inner-continuity.ts), what two are to each other (inner-ties.ts), and how a hangout
+ * was for this agent (inner-together.ts). Additive.
  */
 export function migrateV37(db: Database.Database): void {
   const add = (table: string, col: string) => { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`); } catch { /* already there */ } };
-  add("inner_bonds", "closeness REAL");
-  add("inner_bonds", "closest REAL");
+  add("inner_bonds", "days INTEGER");
+  add("inner_bonds", "called TEXT");
   add("inner_meetups", "how TEXT");
   add("inner_meetups", "felt REAL");
   db.exec(`
@@ -1198,6 +1199,21 @@ export function migrateV37(db: Database.Database): void {
       how        TEXT
     );
     CREATE INDEX IF NOT EXISTS inner_bond_rifts_bond ON inner_bond_rifts(bond_id, settled_at);
+    CREATE TABLE IF NOT EXISTS inner_bond_ties (
+      id          TEXT PRIMARY KEY,
+      bond_id     TEXT NOT NULL,
+      peer        TEXT,
+      what        TEXT NOT NULL,
+      note        TEXT NOT NULL DEFAULT '',
+      state       TEXT NOT NULL,
+      at          INTEGER NOT NULL,
+      since       INTEGER,
+      ended_at    INTEGER,
+      ended_by_me INTEGER NOT NULL DEFAULT 0,
+      news        INTEGER NOT NULL DEFAULT 0,
+      given_to    TEXT
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_ties_bond ON inner_bond_ties(bond_id);
   `);
 }
 

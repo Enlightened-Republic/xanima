@@ -53,7 +53,7 @@ const LEARNED_STATE_TABLES: readonly string[] = [
   // inner life (functional motivation layer): needs, moodlets, wants, prediction errors
   "inner_state", "inner_needs", "inner_moodlets", "inner_wants", "inner_events", "inner_incentives",
   // inner life, continuity (v31): away notes, mood weather, bonds
-  "inner_away_notes", "inner_weather", "inner_bonds", "inner_bond_events", "inner_bond_moments", "inner_bond_rifts",
+  "inner_away_notes", "inner_weather", "inner_bonds", "inner_bond_events", "inner_bond_moments", "inner_bond_rifts", "inner_bond_ties",
   // inner life, self-waking (v32): wakes, "wake me when" notes, stop switch
   "inner_wakes", "inner_wake_notes", "inner_wake_state", "inner_wake_contacts", "inner_left_off", "inner_meetups", "inner_meet_lines", "inner_meet_out", "inner_moves",
 ];

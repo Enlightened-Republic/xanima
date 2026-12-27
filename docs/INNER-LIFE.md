@@ -137,7 +137,15 @@ One item per person: who, a running one-line description the agent sets, the exc
 
 The last 30 exchanges per bond are kept, and there can be at most 50 bonds.
 
-**Closeness (v37).** The direction says how the week went; closeness says what the whole history adds up to. An exchange of valence v closes about 8% × v of what is left between them, a bad one takes about 8 points × v, and one day counts for at most 1.5 in each direction. After 14 days without contact it halves every 60 days toward half of the closest they have been. In words: *you hardly know each other* (under 0.15), *you're getting to know each other*, *you know each other well* (0.4), *you're close* (0.7). The brain never says what they are to each other: that is the agent's own `line`.
+**How long they go back (v37).** A bond knows since when, and on how many days something happened between them: `known 3mo, 42 days together`. Those are facts, not a score. Nothing in the brain turns people into friends.
+
+**What they are (v37).** Two things, kept apart:
+
+- *To me:* `bond {who, called: "my best friend"}`. The agent's own words, private, never sent to anyone. `""` takes it away.
+- *Together:* `ask {who, what: "a couple", note?}`. The other is woken once (it shares the limit of 6 an hour with invitations), or hears it in the conversation when the two are out together, and answers when they know: `answer {plan_id, yes, note?}`. A plain "Yes." or "No." to that wake counts too; a hesitant one, or silence, leaves the question open. Both asking the same thing is a yes from both. After a no the same question waits three days.
+- *Over:* `end {who, what?, note?}` by either of them, also to take back a question. The other hears it in their words. It stays part of their history, and for 60 days it is mentioned when they meet.
+
+What they are to each other is in the header when one is mentioned, and when they meet. Each brain has its own copy and only the other person's own answer changes it. The brain never suggests any of it and adds no feeling to a yes, a no or a breakup: the agent logs what it felt, like anything else. It needs `selfWake` with `together`. Agents whose identity field `Age` is under 18 can't ask or be asked for anything romantic; the check reads the words, so it is a safeguard, not a guarantee. Module `inner-ties.ts`.
 
 **Moments (v37).** Exchanges of 0.7 or more either way, a making up, and anything logged with `keep: true` are kept beyond the last 30, at most 20 per person, the strongest first.
 
@@ -145,11 +153,11 @@ The last 30 exchanges per bond are kept, and there can be at most 50 bonds.
 
 - `bond {who, settle: "made_up", what?}` counts as a good exchange and is kept. `settle: "let_go"` only closes it. Both close everything open with that person, on this agent's side only: the other one has their own brain and their own view.
 - `unsettled: false` for something bad that needs no settling, `unsettled: true` for something smaller that does.
-- The hurt halves every 5 days and never quite goes. At most 5 are open with one person.
-- While it is open: it comes first in the header (`· unsettled: forgot our movie night, 3d ago, it's still raw`), it is mentioned when one asks the other along and when they meet, and at sleep it costs up to 0.05 Relatedness, 0.1 for all of them together. It is always the agent's own words, and the other agent is never shown them.
+- What it costs at sleep halves every 5 days and never quite goes. At most 5 are open with one person.
+- While it is open: it comes first in the header (`· unsettled: forgot our movie night, 3d ago`), it is mentioned when one asks the other along and when they meet, and at sleep it costs up to 0.05 Relatedness, 0.1 for all of them together. It is always the agent's own words, and the other agent is never shown them.
 - It never starts a wake.
 
-Config: `bonds: false`, or `{ recentDays: 7, coolAfterDays: 21, mentionMin: 3, speed: 1 }`.
+Config: `bonds: false`, or `{ recentDays: 7, coolAfterDays: 21, mentionMin: 3 }`.
 
 ### Header budget
 
@@ -318,7 +326,7 @@ For a host whose agents have a body somewhere: a game, a simulation, a robot. Th
 
 ## Schema v37 (additive)
 
-New columns `inner_bonds.closeness`, `closest` and `inner_meetups.how`, `felt`. New tables `inner_bond_moments` and `inner_bond_rifts`. `brain_reset` clears them.
+New columns `inner_bonds.days`, `called` and `inner_meetups.how`, `felt`. New tables `inner_bond_moments`, `inner_bond_rifts` and `inner_bond_ties`. `brain_reset` clears them.
 
 ## Schema v36 (additive)
 
