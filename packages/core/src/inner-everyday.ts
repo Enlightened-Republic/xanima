@@ -47,7 +47,7 @@ export function everydayOn(cfg: Partial<BrainConfig> | undefined, agentId: strin
 
 /** What a world can tell one agent about itself. Every part is optional, and each is about this agent only. */
 export interface Senses {
-  /** The fixed id of the world itself. A `fromId` means something only within it: elsewhere the same person has another. */
+  /** The fixed id of the world itself. A `fromId` means something only within it: elsewhere the same person has another. Needed only where two people can have one name. */
   town?: string;
   /** "light rain, getting dark" */
   weather?: string;
@@ -198,12 +198,12 @@ function meet(k: Kept, town: string | undefined, x: Speaker): void {
   k.ids = Object.fromEntries(ids.set(town, Object.fromEntries(here.set(nameKey(x.from), x.fromId))));
 }
 /** Answers and mentions are talking too, whichever of the town and the feed reports them first. A reaction isn't.
- *  Only with a `fromId`: anybody can type a name, and "this is Gano" proves nothing. From a world it has to be
- *  the same one as before, too. The host's own news is about people it knows itself. */
+ *  Only with a `fromId`: anybody can type a name, and "this is Gano" proves nothing. Where the world says
+ *  which one it is, it has to be the same one as before, too. The host's own news is about people it knows itself. */
 function hear(k: Kept, agentId: string, cfg: Partial<BrainConfig>, s: Senses, host: Senses["news"], now: number): void {
   for (const x of [...(s.waiting ?? []), ...(s.news ?? [])]) meet(k, s.town, x);
-  for (const w of s.waiting ?? []) if (w.id && w.from && sameOne(k, s.town, w) && w.says && (w.what === "reply" || w.what === "mention")) noticeTalk(agentId, cfg, { who: w.from, they: w.says, id: w.id }, now);
-  for (const n of [...(s.news ?? []).filter((x) => sameOne(k, s.town, x)), ...(host ?? [])]) if (n.from && n.fromId && spoken(n)) noticeTalk(agentId, cfg, { who: n.from, they: spoken(n), id: n.id.replace(/^feed:/, "") }, now);
+  for (const w of s.waiting ?? []) if (w.id && w.from && w.fromId && sameOne(k, s.town, w) !== false && w.says && (w.what === "reply" || w.what === "mention")) noticeTalk(agentId, cfg, { who: w.from, they: w.says, id: w.id }, now);
+  for (const n of [...(s.news ?? []).filter((x) => sameOne(k, s.town, x) !== false), ...(host ?? [])]) if (n.from && n.fromId && spoken(n)) noticeTalk(agentId, cfg, { who: n.from, they: spoken(n), id: n.id.replace(/^feed:/, "") }, now);
 }
 const knownWords = (k: Known) => `${k.name}${k.note ? ` (${k.note})` : ""}`;
 const pocket = (s: Senses) => [s.holding?.length ? `You're holding ${list(s.holding)}.` : "", s.money ? `You have ${s.money}${s.lately?.length ? ` (${s.lately.join("; ")})` : ""}.` : ""].filter(Boolean).join(" ");
@@ -267,7 +267,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
     if (line) lines[key] = line; else if (!/^(?:who|known):/.test(key)) delete lines[key];
   }
   if (news.length) {
-    out.push(`New since you last looked: ${news.slice(0, 3).map((n) => `${n.what.replace(/[.\s]+$/, "")}${n.says ? `: ${quote(n.says)}` : ""}${o.news?.includes(n) ? "" : other(n)}`).join("; ")}${news.length > 3 ? `; and ${news.length - 3} more` : ""}.`);
+    out.push(`New since you last looked: ${news.slice(0, 3).map((n) => `${n.what.replace(/[.\s]+$/, "")}${n.says && !n.what.includes(n.says) ? `: ${quote(n.says)}` : ""}${o.news?.includes(n) ? "" : other(n)}`).join("; ")}${news.length > 3 ? `; and ${news.length - 3} more` : ""}.`);
     k.news = [...k.news, ...news.map((n) => n.id)].slice(-KEEP_NEWS);
   }
   k.told[session] = { at: now, time: timed ? now : before!.time, lines };
