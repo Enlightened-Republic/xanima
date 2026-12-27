@@ -31,6 +31,7 @@ import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type HowItWas, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
 import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
+import { noticeTalk } from "./inner-talk.js";
 import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
@@ -300,10 +301,10 @@ function wakePrompt(db: Database.Database, s: InnerSnapshot, top: { kind: "need"
   out.push(CLOSE);
   return out.join(" ");
 }
-/** The person they get on with who has been quiet the longest. */
+/** The person they get on with, or often talk with, who has been quiet the longest. */
 function missed(db: Database.Database): { who: string; at: number; /** What is still open between them, in this agent's words. */ open: string | null } | null {
   return (db.prepare(`SELECT b.who, b.last_event_at AS at, (SELECT what FROM inner_bond_rifts r WHERE r.bond_id = b.id AND r.settled_at IS NULL ORDER BY r.at DESC LIMIT 1) AS open FROM inner_bonds b WHERE b.last_event_at IS NOT NULL
-    AND (SELECT AVG(valence) FROM inner_bond_events e WHERE e.bond_id = b.id) > 0 ORDER BY b.last_event_at LIMIT 1`).get() as { who: string; at: number; open: string | null } | undefined) ?? null;
+    AND (SELECT COALESCE(AVG(valence), CASE WHEN b.days >= 3 THEN 1 ELSE 0 END) FROM inner_bond_events e WHERE e.bond_id = b.id) > 0 ORDER BY b.last_event_at LIMIT 1`).get() as { who: string; at: number; open: string | null } | undefined) ?? null;
 }
 
 // ─── finish ──────────────────────────────────────────────────────────────────
@@ -479,6 +480,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
   switch (args["action"]) {
     case "claim": return ok(claimWake(agentId, cfg, now, { busyChats: Array.isArray(args["busy_chats"]) ? args["busy_chats"].map(String) : [], ...whereabouts(args["world"]), ...hostOf(args["host"]) }));
     case "contact": return ok({ recorded: recordContact(agentId, cfg, { kind: s("kind"), from: s("from"), chat: s("chat"), count: args["count"], ...(args["messages"] === undefined ? {} : { messages: args["messages"] }) } as ContactAlert, now) });
+    case "talk": return ok({ noticed: noticeTalk(agentId, cfg, { who: s("who"), ...(s("they") ? { they: s("they") } : {}), ...(s("me") ? { me: s("me") } : {}), ...(s("id") ? { id: s("id") } : {}) }, now) });
     case "finish": {
       if (typeof args["ok"] !== "boolean") return err("ok (true or false) is required");
       const r = finishWake(agentId, cfg, s("wake_id"), { ok: args["ok"], text: s("text"), ...(s("error") ? { error: s("error") } : {}), interrupted: args["interrupted"] === true, did: args["did"] === true, unfinished: args["unfinished"] === true }, now);
@@ -499,7 +501,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, stop, start or status");
+    default: return err("action must be claim, finish, contact, talk, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, stop, start or status");
   }
 }
 

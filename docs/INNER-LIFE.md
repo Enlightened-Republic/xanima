@@ -147,6 +147,14 @@ The last 30 exchanges per bond are kept, and there can be at most 50 bonds.
 
 What they are to each other is in the header when one is mentioned, and when they meet. Each brain has its own copy and only the other person's own answer changes it. The brain never suggests any of it and adds no feeling to a yes, a no or a breakup: the agent logs what it felt, like anything else. It needs `selfWake` with `together`. Agents whose identity field `Age` is under 18 can't ask or be asked for anything romantic; the check reads the words, so it is a safeguard, not a guarantee. Module `inner-ties.ts`.
 
+**Talking (v37).** Nobody files a friendship. When this agent and someone talk, the bond is made if there was none, the day counts, and the last thing each of them said is kept (`BondView.lastTalk`, the last three talks, 160 characters each). A quarter of an hour of quiet ends a talk.
+
+- *Where it comes from:* hangouts, by themselves. Conversation turns whose user episode has `meta.owner: true` (kept under `selfWake.contact.ownerName`; without a name there, not at all) or `meta: { from: "Moss", known: true }`. The answer goes to whoever spoke last in that conversation. Everything else through `noticeTalk(agentId, cfg, { who, they?, me?, id? })`, on `xanima-server` `brain_wake {action: "talk"}`. The same `id` never counts twice.
+- *Who:* only a name the host can vouch for. A display name in a chat is not proof, so `from` without `known` touches nothing.
+- *What it does:* it keeps the bond from going quiet and eases Social and Relatedness a little, once per talk. It never makes a bond warmer or colder and settles nothing. How it went is the agent's to say, or in what it remembers of that day (see sleep, above).
+- *Where it shows:* when the two make a plan or meet, and in `brain_inner status`. The header only says when they talked, because it also shows in group chats. The other one's words are quoted as theirs.
+- *Room:* there can be 50 bonds. When they are full, someone they only ever talked with, the longest ago, makes room.
+
 **Moments (v37).** Exchanges of 0.7 or more either way, a making up, and anything logged with `keep: true` are kept beyond the last 30, at most 20 per person, the strongest first.
 
 **Arguments (v37).** An exchange the agent logs at -0.5 or worse stays open until that agent settles it.
@@ -326,7 +334,7 @@ For a host whose agents have a body somewhere: a game, a simulation, a robot. Th
 
 ## Schema v37 (additive)
 
-New columns `inner_bonds.days`, `called` and `inner_meetups.how`, `felt`. New tables `inner_bond_moments`, `inner_bond_rifts` and `inner_bond_ties`. `brain_reset` clears them.
+New columns `inner_bonds.days`, `called` and `inner_meetups.how`, `felt`. New tables `inner_bond_moments`, `inner_bond_rifts`, `inner_bond_ties` and `inner_bond_talks`. `brain_reset` clears them.
 
 ## Schema v36 (additive)
 

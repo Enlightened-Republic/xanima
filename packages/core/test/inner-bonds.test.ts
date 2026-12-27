@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import { getDb, closeDb } from "../src/db.js";
 import { innerTick, innerSleep, innerSnapshot, innerTurnHeader } from "../src/inner-life.js";
 import { bondUpdate, bondRemove, listBonds, type BondInput } from "../src/inner-continuity.js";
-import { claimWake, finishWake, invite, leaveTogether, takeOut, sentOut, deliverIn, type WakeOrder } from "../src/inner-wake.js";
+import { claimWake, dispatchWakeTool, finishWake, invite, leaveTogether, takeOut, sentOut, deliverIn, type WakeOrder } from "../src/inner-wake.js";
 import { dispatchContinuityTool } from "../src/continuity-tools.js";
+import { noticeTalk } from "../src/inner-talk.js";
+import { writeNode } from "../src/nodes.js";
 import { resetBrain } from "../src/reset.js";
 
 const MIN = 60_000, H = 60 * MIN, D = 24 * H;
@@ -31,7 +33,7 @@ describe("how long they go back", () => {
     const id = agent();
     for (let d = 0; d < 20; d++) log(id, T0 + d * D, { what: `day ${d}`, valence: 0.5, line: "we garden" });
     const db = getDb(id);
-    db.exec("DROP TABLE inner_bond_moments; DROP TABLE inner_bond_rifts; DROP TABLE inner_bond_ties; ALTER TABLE inner_bonds DROP COLUMN days; ALTER TABLE inner_bonds DROP COLUMN called; ALTER TABLE inner_meetups DROP COLUMN how; ALTER TABLE inner_meetups DROP COLUMN felt; UPDATE schema_version SET version = 36");
+    db.exec("DROP TABLE inner_bond_moments; DROP TABLE inner_bond_rifts; DROP TABLE inner_bond_ties; DROP TABLE inner_bond_talks; ALTER TABLE inner_bonds DROP COLUMN days; ALTER TABLE inner_bonds DROP COLUMN called; ALTER TABLE inner_meetups DROP COLUMN how; ALTER TABLE inner_meetups DROP COLUMN felt; UPDATE schema_version SET version = 36");
     closeDb(id);
     expect(bond(id, T0 + 20 * D)).toMatchObject({ days: 20, line: "we garden" });
     expect(log(id, T0 + 20 * D, { what: "one more" }).days).toBe(21);
@@ -122,10 +124,10 @@ describe("arguments", () => {
   });
 
   it("forgetting someone or resetting the brain forgets all of it", () => {
-    const id = agent(), left = () => ["moments", "rifts", "events", "ties"].map((t) => (getDb(id).prepare(`SELECT COUNT(*) AS n FROM inner_bond_${t}`).get() as { n: number }).n);
-    log(id, T0, { what: "a fight", valence: -1 }); expect(left()).toEqual([1, 1, 1, 0]);
-    bondRemove(id, ON, "Moss"); expect(left()).toEqual([0, 0, 0, 0]);
-    log(id, T0, { what: "a fight", valence: -1 }); resetBrain(id); expect(left()).toEqual([0, 0, 0, 0]);
+    const id = agent(), left = () => ["moments", "rifts", "events", "ties", "talks"].map((t) => (getDb(id).prepare(`SELECT COUNT(*) AS n FROM inner_bond_${t}`).get() as { n: number }).n);
+    log(id, T0, { what: "a fight", valence: -1 }); expect(left()).toEqual([1, 1, 1, 0, 0]);
+    bondRemove(id, ON, "Moss"); expect(left()).toEqual([0, 0, 0, 0, 0]);
+    log(id, T0, { what: "a fight", valence: -1 }); resetBrain(id); expect(left()).toEqual([0, 0, 0, 0, 0]);
   });
 });
 
@@ -334,5 +336,94 @@ describe("what they are to each other", () => {
     ask(t, "Ines", "Pip", "a couple"); none(t, "Pip"); expect(t.turn("Ines", "Of course.").prompt).toContain("Pip said no");
     ask(t, "Pip", "Ines", "best friends"); t.turn("Ines", "Yes!"); expect(ties(t, "Pip", "Ines")).toEqual(["best friends: yes"]);
     age("24"); expect(tryIt({ action: "bond", who: "Ines", called: "my crush" }).isError).toBeFalsy();
+  });
+});
+
+describe("talking keeps the bond by itself", () => {
+  const OWNER = { innerLife: { ...(ON as { innerLife: object }).innerLife, selfWake: { enabled: true, unlimited: ["*"], contact: { ownerName: "Robin" } } } } as unknown as Cfg;
+  let n = 0;
+  const turn = (id: string, at: number, role: "user" | "assistant", content: string, meta?: object, session = "agent:x:main") =>
+    getDb(id).prepare("INSERT INTO episodes (id, session_id, role, content, importance, tokens, ripple_count, created_at, meta) VALUES (?, ?, ?, ?, 0.3, 1, 0, ?, ?)").run(`t${n++}`, session, role, content, at, meta ? JSON.stringify(meta) : null);
+  const level = (id: string, need: string, at: number) => innerSnapshot(id, ON, at)!.needs.find((x) => x.need === need)!.level;
+
+  it("an ordinary chat makes the bond, counts the day and keeps the last words, with nothing filed", () => {
+    const id = agent(), moss = { from: "Moss", known: true };
+    turn(id, T0 + MIN, "user", "is the bridge open?", moss); innerTick(id, ON, T0 + MIN + 1); // the answer comes after the tick
+    turn(id, T0 + 2 * MIN, "assistant", "It is.\nDO: wave, because it's Moss"); turn(id, T0 + 3 * MIN, "user", "then I'm bringing \"the good\" cake", moss); turn(id, T0 + 4 * MIN, "assistant", "I'll make tea.");
+    innerTick(id, ON, T0 + 5 * MIN);
+    expect(bond(id, T0 + 5 * MIN)).toMatchObject({ days: 1, lastTalk: null, direction: "steady", exchanges: [], unsettled: [], called: null }); // still talking
+    const later = T0 + 2 * D;
+    expect(bond(id, later).lastTalk).toEqual({ they: 'then I\'m bringing "the good" cake', me: "I'll make tea.", at: T0 + 4 * MIN });
+    const head = innerTurnHeader(id, ON, later, { turnText: "Moss is here" });
+    expect(head).toContain("talked 48h ago"); expect(head).not.toContain("cake"); // the header is also in group chats
+    expect((dispatchContinuityTool("brain_inner", id, { action: "status" } as never, ON as never, { now: later })!).text).toContain(`Moss said: "then I'm bringing 'the good' cake".`);
+  });
+
+  it("only a name the host vouches for: anyone can call themselves Moss", () => {
+    const id = agent();
+    for (const [i, meta] of [{ from: "Moss" }, { from: "Moss", known: "yes" }, { known: true }, undefined, { owner: true }, { from: "Moss", known: true, owner: true }].entries()) { turn(id, T0 + (2 * i + 1) * MIN, "user", "hey", meta, `s${i}`); turn(id, T0 + (2 * i + 2) * MIN, "assistant", "hi", undefined, `s${i}`); }
+    innerTick(id, ON, T0 + H); expect(listBonds(id, ON, T0 + H)).toEqual([]);
+    // In a group the answer goes to whoever spoke last, and that can be a stranger.
+    turn(id, T0 + 61 * MIN, "user", "hello from me", { from: "Moss", known: true }, "g"); turn(id, T0 + 62 * MIN, "user", "me too", { from: "Moss" }, "g"); turn(id, T0 + 63 * MIN, "assistant", "who are you?", undefined, "g");
+    innerTick(id, ON, T0 + 2 * H); expect(bond(id, T0 + 2 * H).lastTalk).toEqual({ they: "hello from me", at: T0 + 61 * MIN });
+  });
+
+  it("the owner counts under the name in the config, and only there", () => {
+    const id = agent();
+    turn(id, T0 + MIN, "user", "how was the market?", { owner: true }); turn(id, T0 + 2 * MIN, "assistant", "Loud!"); turn(id, T0 + 3 * MIN, "user", "HEARTBEAT", { owner: true }, "agent:x:main:heartbeat");
+    innerTick(id, OWNER, T0 + H);
+    expect(listBonds(id, OWNER, T0 + H).map((b) => [b.who, b.lastTalk?.they, b.lastTalk?.me])).toEqual([["Robin", "how was the market?", "Loud!"]]);
+  });
+
+  it("is contact and not a feeling: daily talk never warms or settles anything, and keeps it from going quiet", () => {
+    const id = agent();
+    log(id, T0, { what: "read my letters", valence: -0.8 });
+    for (let d = 1; d <= 60; d++) noticeTalk(id, ON, { who: "moss", they: `day ${d}`, me: "ok" }, T0 + d * D);
+    const b = bond(id, T0 + 60 * D);
+    expect(b).toMatchObject({ days: 61, direction: "steady", because: "talked 1m ago" }); expect(b.unsettled.map((u) => u.what)).toEqual(["read my letters"]); expect(b.exchanges.map((e) => e.what)).toEqual(["read my letters"]);
+    expect(bond(id, T0 + 90 * D).direction).toBe("cooling");
+  });
+
+  it("how it went comes from what they remember of that day", () => {
+    const id = agent();
+    noticeTalk(id, ON, { who: "Moss", they: "look what I made you" }, T0 + H);
+    const m = writeNode(id, "episodic", "Moss carved me a bird", "Moss carved me a bird");
+    getDb(id).prepare("UPDATE nodes SET emotional_weight = 0.8, created_at = ? WHERE id = ?").run(T0 + 2 * H, m);
+    innerSleep(id, ON, T0 + 10 * H);
+    expect(bond(id, T0 + 10 * H).exchanges).toMatchObject([{ what: "Moss carved me a bird", valence: 0.3 }]);
+  });
+
+  it("the same words reported twice count once, and being alone eases once per talk", () => {
+    const id = agent(); getDb(id).prepare("UPDATE inner_needs SET level = 0.3").run();
+    const was = level(id, "social", T0);
+    expect(noticeTalk(id, ON, { who: "Moss", they: "hi", id: "m1" }, T0 + MIN)).toBe(true);
+    noticeTalk(id, ON, { who: "Tavi", they: "hi", id: "m2" }, T0 + 2 * MIN); noticeTalk(id, ON, { who: "Moss", they: "so?", id: "m3" }, T0 + 3 * MIN);
+    expect(JSON.parse(dispatchWakeTool(id, ON, { action: "talk", who: "Moss", they: "hi", id: "m1" }, T0 + 2 * D).text)).toEqual({ noticed: false });
+    expect(bond(id, T0 + 2 * D).lastTalk!.they).toBe("so?"); expect(level(id, "social", T0 + 3 * MIN) - was).toBeCloseTo(0.08, 2);
+    expect(noticeTalk(id, ON, { who: "Moss", me: "NO_REPLY" }, T0 + 2 * D)).toBe(false); expect(noticeTalk(id, ON, { who: "", they: "x" }, T0)).toBe(false);
+  });
+
+  it("when they meet again, what they last said is there, for each from their own side", () => {
+    const t = town(["Ines", "Moss"]);
+    t.meet("Ines", "Moss", "tea", {}, { Ines: "I'm painting the boat blue.", Moss: "Blue? Brave." });
+    t.now += 3 * D;
+    const [ask, his, hers] = t.meet("Moss", "Ines", "the harbour", {});
+    for (const w of [ask, hers]) expect(w!.prompt).toMatch(/You and Moss last talked about 3 days ago\. Moss said: "Blue\? Brave\."\. You said: "Bye\."/); // Ines had left before Moss said goodbye
+    expect(his!.prompt).toContain("You and Ines last talked about 3 days ago."); expect(bond(t.id.Ines!, t.now, "Moss").days).toBe(2);
+  });
+
+  it("with fifty people known, a passing talk makes room and someone who matters never does", () => {
+    const id = agent();
+    log(id, T0, { what: "a gift", valence: 0.5 }); bondUpdate(id, ON, { who: "Tavi", called: "my rival" }, T0);
+    for (let i = 0; i < 60; i++) noticeTalk(id, ON, { who: `Person ${i}`, they: "hi" }, T0 + (i + 1) * H);
+    const all = listBonds(id, ON, T0 + 61 * H).map((b) => b.who);
+    expect(all).toHaveLength(50); expect(all).toEqual(expect.arrayContaining(["Moss", "Tavi", "Person 59"])); expect(all).not.toContain("Person 0");
+  });
+
+  it("someone they often talk with can be missed", () => {
+    const id = agent();
+    for (let d = 0; d < 4; d++) noticeTalk(id, ON, { who: "Moss", they: "hi" }, T0 + d * D);
+    getDb(id).prepare("UPDATE inner_needs SET level = 0.02 WHERE need = 'relatedness'").run();
+    expect(claimWake(id, ON, T0 + 6 * D).wake!.prompt).toContain("between you and Moss");
   });
 });

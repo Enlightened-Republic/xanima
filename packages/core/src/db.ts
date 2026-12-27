@@ -1171,7 +1171,7 @@ export function migrateV36(db: Database.Database): void {
 /**
  * v37: relationships that last. On how many days two were together (NULL until counted from the
  * exchanges that are there), what someone is to this agent, the moments that are kept, what is
- * unsettled (inner-continuity.ts), what two are to each other (inner-ties.ts), and how a hangout
+ * unsettled (inner-continuity.ts), what two are to each other (inner-ties.ts), their last talks (inner-talk.ts), and how a hangout
  * was for this agent (inner-together.ts). Additive.
  */
 export function migrateV37(db: Database.Database): void {
@@ -1214,6 +1214,14 @@ export function migrateV37(db: Database.Database): void {
       given_to    TEXT
     );
     CREATE INDEX IF NOT EXISTS inner_bond_ties_bond ON inner_bond_ties(bond_id);
+    CREATE TABLE IF NOT EXISTS inner_bond_talks (
+      id      INTEGER PRIMARY KEY AUTOINCREMENT,
+      bond_id TEXT NOT NULL,
+      they    TEXT,
+      me      TEXT,
+      at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_talks_bond ON inner_bond_talks(bond_id, at);
   `);
 }
 

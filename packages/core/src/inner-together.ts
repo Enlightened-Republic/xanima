@@ -24,8 +24,9 @@
  */
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { durationWords, bondUpdate, unsettledWith, whatTheyAre } from "./inner-continuity.js";
+import { durationWords, bondUpdate, unsettledWith, whatTheyAre, lastTalkWith } from "./inner-continuity.js";
 import { answerTie, deliverTie, giveTies, lostTie, lostTurns, saidToTie, tieNews, toldTies, type TieBody, type TieIn } from "./inner-ties.js";
+import { noticeTalkDb } from "./inner-talk.js";
 import { innerEvent } from "./inner-life.js";
 import type { BrainConfig } from "./types.js";
 import type { Whereabouts } from "./inner-wake.js";
@@ -224,6 +225,7 @@ export function deliverDb(db: Database.Database, cfg: Partial<BrainConfig>, msg:
         break;
       default: return false;
     }
+    if (text && (b.kind === "say" || b.kind === "left")) noticeTalkDb(db, cfg, { who: p.name, they: text }, now, { eases: false }); // a hangout is felt when it ends
     setPeople(db, id, ps);
     db.prepare("UPDATE inner_meetups SET touched_at = ? WHERE id = ?").run(now, id);
     // The last one slipped out without a word, and so had this one: nothing left to say.
@@ -313,7 +315,7 @@ export function pickTogether(db: Database.Database, agentId: string, cfg: Partia
 
 /** What they still have to settle with any of these, or "". */
 /** What is between this agent and them: what they are to each other, and what was never settled. */
-const between_ = (db: Database.Database, cfg: Partial<BrainConfig>, who: string[], now: number) => [...who.map((w) => whatTheyAre(db, cfg, w, now)).filter(Boolean).slice(0, 3), ...who.map((w) => unsettledWith(db, cfg, w, now)).filter(Boolean).slice(0, 2)].map((s) => ` ${s}`).join("");
+const between_ = (db: Database.Database, cfg: Partial<BrainConfig>, who: string[], now: number) => [...who.map((w) => whatTheyAre(db, cfg, w, now)).filter(Boolean).slice(0, 3), ...who.map((w) => unsettledWith(db, cfg, w, now)).filter(Boolean).slice(0, 2), ...(who.length === 1 ? [lastTalkWith(db, cfg, who[0]!, now)].filter(Boolean) : [])].map((s) => ` ${s}`).join("");
 
 function carryOn(db: Database.Database, cfg: Partial<BrainConfig>, m: Row, all: Row[], o: { now: number; maxTurns: number; world?: Whereabouts }): { pick: TogetherPick; after: (wakeId: string) => void } | null {
   const ps = peopleOf(m), first = m.turns === 0, with_ = here(ps);
@@ -381,6 +383,7 @@ export function finishTogether(db: Database.Database, agentId: string, cfg: Part
   db.prepare("DELETE FROM inner_meet_lines WHERE given_to = ?").run(wake.id);
   const text = oneLine(r.text, SAY_MAX), quiet = !r.did && (r.quiet || !text || plain(text) === plain(m.last_said)), ps = peopleOf(m), done = { ...m, turns: m.turns + 1 };
   db.prepare("UPDATE inner_meetups SET turns = turns + 1, touched_at = ?, last_said = ?, quiet = ? WHERE id = ?").run(now, quiet || !text ? m.last_said : text, quiet ? 1 : 0, id);
+  if (!quiet && text) for (const p of here(ps)) noticeTalkDb(db, cfg, { who: p.name, me: text }, now, { eases: false });
   const others = reachable(ps);
   if (m.leaving) return goHome(db, agentId, cfg, done, quiet && r.quiet ? "" : text, now);
   if (!others.length) return end(db, agentId, cfg, done, now);
