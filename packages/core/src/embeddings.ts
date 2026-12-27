@@ -63,6 +63,11 @@ export function clearEmbeddingCache(): void {
   cacheBusyKey = null;
 }
 
+/** Brains whose missing embeddings are being filled right now. */
+const fillingAgents = new Set<string>();
+/** Memories the model gave no embedding for while it answered others: not asked again until the next start. */
+const unembeddable = new Set<string>();
+
 export function queueEmbedding(agentId: string, nodeId: string): void {
   const q = embeddingQueue.get(agentId) ?? [];
   if (q.length >= MAX_EMBED_QUEUE) return;
@@ -96,6 +101,48 @@ export function sweepMissingEmbeddings(agentId: string, limit = 50): number {
   } catch {
     return 0;
   }
+}
+
+/**
+ * Gives live memories that never got an embedding theirs, newest first, so that search finds them by meaning and not only
+ * by their words. They miss it when the model was off, or the process stopped, while they waited in the queue.
+ *
+ * Unlike the queue, this only adds the embedding. The queue also compares a memory with its neighbours as if it had just
+ * been written: a months-old memory would retire a newer one that says nearly the same.
+ *
+ * Stops when the model gives nothing three times: it's off or busy. Returns how many it filled.
+ */
+export async function fillMissingEmbeddings(agentId: string, config: BrainConfig, limit = 10, log?: Logger): Promise<number> {
+  if (fillingAgents.has(agentId) || drainingAgents.has(agentId) || embeddingQueue.get(agentId)?.length) return 0;
+  fillingAgents.add(agentId);
+  let filled = 0;
+  const refused: string[] = [];
+  try {
+    const db = getDb(agentId);
+    const rows = db.prepare(`
+      SELECT id, label, content FROM nodes
+      WHERE embedding IS NULL AND status = 'active' AND (valid_until IS NULL OR valid_until > ?)
+      ORDER BY created_at DESC LIMIT ?
+    `).all(Date.now(), limit + unembeddable.size) as { id: string; label: string; content: string }[];
+    for (const n of rows.filter((r) => !unembeddable.has(r.id)).slice(0, limit)) {
+      const text = `${n.label}: ${n.content}`.slice(0, 1000);
+      const vec = await fetchEmbedding(text, config, log);
+      if (!db.open) break;
+      if (!vec) { if (refused.push(n.id) >= 3) break; continue; }
+      // Changed or retired while the model was thinking: leave it for the next round.
+      const now = db.prepare("SELECT label, content, status, embedding FROM nodes WHERE id = ?").get(n.id) as { label: string; content: string; status: string; embedding: Buffer | null } | undefined;
+      if (!now || now.embedding || now.status !== "active" || now.label !== n.label || now.content !== n.content) continue;
+      storeEmbedding(agentId, n.id, vec, log);
+      updatePsHash(agentId, n.id, vec);
+      filled++;
+    }
+  } catch (err) {
+    if (!isClosedDbError(err)) log?.warn(structured({ agentId, op: "fillMissingEmbeddings", outcome: "error", error: String(err) }));
+  } finally {
+    fillingAgents.delete(agentId);
+  }
+  if (filled) for (const id of refused) unembeddable.add(id);
+  return filled;
 }
 
 /**
