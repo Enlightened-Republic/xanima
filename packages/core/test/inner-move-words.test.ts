@@ -32,6 +32,21 @@ describe("a move in plain words", () => {
     const b: Body = { pose: { drawn: true, poses: ["standing", "wave", "arms up"] } };
     expect(steps("arms up, then bow deeply", b)).toEqual([{ hold: { pose: "arms up" }, seconds: 1 }, { hold: { pose: "standing" }, seconds: 1, meant: { pose: "bow deeply" } }]);
   });
+  it("a body that takes any words gets the step as it was said, and what it has a pose for stays that", () => {
+    const b: Body = { ...BODY, "whole body": { poses: ["stand", "spin"], free: true } };
+    expect(steps("Crouch low and sway for 2 seconds, then spin, then left arm in circles, then left arm up", b)).toEqual([
+      { hold: { "whole body": "Crouch low and sway" }, seconds: 2 }, { hold: { "whole body": "spin" }, seconds: 1 }, { hold: { "whole body": "left arm in circles" }, seconds: 1 }, { hold: { "left arm": "up" }, seconds: 1 }]);
+    const own = (how: unknown) => checkMove({ name: "xx", steps: [{ "whole body": how }] }, b);
+    expect(own("Kick, THEN duck!")).toMatchObject({ ok: true, steps: [{ hold: { "whole body": "Kick, THEN duck!" } }] });
+    for (const bad of ["x".repeat(201), "a\nb", " ", { exec: 1 }]) expect(own(bad).ok).toBe(false);
+    expect(checkMove({ name: "xx", steps: [{ head: "in circles" }] }, b).ok).toBe(false);
+  });
+  it("where every part takes any words, they go to the part that was named, and the rest to the whole body", () => {
+    const b = Object.fromEntries(Object.entries(BODY).map(([k, v]) => [k, { ...v, free: true }])) as Body;
+    expect(steps("your left arm in Big circles and head back, then sway low, then wave your right arm, then arms like wings, then left arm lift 90", b).valueOf()).toEqual([
+      { hold: { "left arm": "in Big circles", head: "back" }, seconds: 1 }, { hold: { "whole body": "sway low" }, seconds: 1 }, { hold: { "right arm": "wave your right arm" }, seconds: 1 },
+      { hold: { "left arm": "like wings", "right arm": "like wings" }, seconds: 1 }, { hold: { "left arm": { lift: 90 } }, seconds: 1 }]);
+  });
   it("a move can be let go of", () => {
     const a = `moss-${randomUUID().slice(0, 6)}`, cfg = { innerLife: { selfWake: true } } as never;
     keepMove(a, cfg, { name: "Rain Dance", like: "", steps: [{ hold: { head: "back" }, seconds: 1 }] }); expect(dropMove(a, cfg, "storm")).toBe(false);

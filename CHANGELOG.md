@@ -7,6 +7,7 @@ All notable changes to the Sharpwave TypeScript MCP server.
 ### Moves made up in plain words (no schema change)
 
 - "make up a dance called rain dance: arms up, then spin, then all of it again": `readMoveWords` and `moveSteps` turn it into the same checked move as before. Module `inner-move-words.ts`. `dropMove` (`brain_wake {action: "move_drop"}`) forgets one.
+- `BodyPart.free`: a part that takes any words, kept exactly as written, such as "crouch low and sway" for the whole body. The host decides what it makes of them.
 - One step of an intent can be 1200 characters (was 300), long enough for what an agent writes in it.
 - Tests: `packages/core/test/inner-move-words.test.ts`.
 

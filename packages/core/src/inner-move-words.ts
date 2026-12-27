@@ -36,6 +36,8 @@ const FILLER = new Set("your my the both put hold keep raise lift move turn with
 /** The steps in those words, for `checkMove`. The error says what this body has. */
 export function moveSteps(words: string, body: Body): { steps: Array<Record<string, unknown>> } | { error: string } {
   const drawn = Object.entries(body).find(([, p]) => p.drawn)?.[0];
+  // Words for no part in particular go to the whole body, where it takes any. One arm is not the place for them.
+  const free = Object.entries(body).find(([n, p]) => p.free && moveKey(n) === "whole body")?.[0];
   // "arms" is every arm, so it can be named too.
   const names = [...new Set(Object.keys(body).flatMap((n) => { const k = moveKey(n), last = k.split(" ").at(-1)!; return [k, `${last}s`]; }))].sort((a, b) => b.length - a.length);
   const steps: Array<Record<string, unknown>> = [];
@@ -52,19 +54,27 @@ export function moveSteps(words: string, body: Body): { steps: Array<Record<stri
     if (f) { const w = f[1]!.toLowerCase(); secs = w === "half a" ? 0.5 : /^(?:an?|one)$/.test(w) ? 1 : COUNT[w] ?? Number(w); s = s.replace(f[0], ""); }
     else if (slow) { secs = /^slow/i.test(slow[1]!) ? 2 : 0.4; s = s.replace(slow[0], ""); }
     s = s.replace(/^[\s,]+|[\s,]+$/g, "");
-    const step: Record<string, unknown> = { for: secs };
+    let step: Record<string, unknown> = { for: secs };
     if (drawn) step[drawn] = s;
     else for (const chunk of s.split(/\s*,\s*(?:and\s+)?|\s+and\s+|\s+with\s+/i).filter(Boolean)) {
       const k = ` ${moveKey(chunk)} `, part = names.find((n) => k.includes(` ${n} `)), left = (part ? k.replace(` ${part} `, " ") : k).trim().split(" ").filter((w) => !FILLER.has(w)).join(" ");
       if (part) {
         const deg = /(-?\d+(?:\.\d+)?)\s*(?:°|degrees?)?/i.exec(chunk), axes = Object.entries(body).filter(([n]) => moveKey(n) === part || `${moveKey(n).split(" ").at(-1)}s` === part).flatMap(([, p]) => Object.keys(p.turns ?? {}));
         const axis = deg ? axes.find((a) => ` ${moveKey(chunk)} `.includes(` ${moveKey(a)} `)) ?? (new Set(axes).size === 1 ? axes[0] : undefined) : undefined;
+        // "left arm in circles" is no pose. A part that takes any words gets them. Else the whole body gets the step as it was said.
+        const those = Object.entries(body).filter(([n]) => moveKey(n) === part || `${moveKey(n).split(" ").at(-1)}s` === part).map(([, p]) => p);
+        if (!(deg && axis) && !those.some((p) => (p.poses ?? []).some((x) => moveKey(x) === left))) {
+          const after = new RegExp(`^(?:(?:put|hold|keep|your|my|the|both)\\s+)*${part.split(" ").join("[^\\p{L}\\p{N}]+")}\\s+(.+)$`, "iu").exec(chunk)?.[1];
+          if (those.every((p) => p.free)) { step[part] = after ?? chunk; continue; }
+          if (free) { step = { [free]: s, for: secs }; break; }
+        }
         const before = step[part];
         step[part] = deg && axis ? { ...(before && typeof before === "object" ? before : {}), [axis]: Number(deg[1]) } : left || "?";
         continue;
       }
       // No part named: "spin" is whatever part of the body can spin.
       const own = Object.entries(body).find(([, p]) => (p.poses ?? []).some((x) => [moveKey(chunk), left].includes(moveKey(x))));
+      if (!own && free) { step = { [free]: s, for: secs }; break; }
       if (!own) return { error: `nothing in this body does "${chunk.slice(0, 40)}". It has: ${describeBody(body)}` };
       step[own[0]] = own[1].poses!.find((x) => [moveKey(chunk), left].includes(moveKey(x)))!;
     }

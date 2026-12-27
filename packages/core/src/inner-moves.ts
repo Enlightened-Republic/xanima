@@ -22,6 +22,8 @@ export interface BodyPart {
   poses?: string[]; turns?: Record<string, [number, number]>;
   /** The poses are drawings, the plainest first: one that isn't among them is shown as the nearest. */
   drawn?: boolean;
+  /** Any words will do as well: the host makes something of them, and says so when it can't. They are kept exactly as written. */
+  free?: boolean;
   /** Other words for a drawing: "arms up" -> ["cheer", "hooray"]. */
   also?: Record<string, string[]>;
 }
@@ -33,7 +35,7 @@ export interface MoveInput { name?: unknown; /** What it is meant to look like, 
 export type MoveCheck = { ok: true; name: string; like: string; steps: MoveStep[] } | { ok: false; error: string };
 
 export const MAX_MOVES = 200;
-const MAX_STEPS = 12, MAX_SECONDS = 20, SHORTEST = 0.1, LONGEST = 10;
+const MAX_STEPS = 12, MAX_SECONDS = 20, SHORTEST = 0.1, LONGEST = 10, MAX_FREE = 200;
 
 const oneLine = (s: unknown, max: number) => (typeof s === "string" ? s : "").replace(/[\s\u0000-\u001f]+/g, " ").trim().slice(0, max);
 export const moveKey = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -44,7 +46,7 @@ const partsFor = (body: Body, word: string): string[] => {
   const one = names.filter((n) => moveKey(n) === w);
   return one.length || !w.endsWith("s") ? one : names.filter((n) => moveKey(n).split(" ").at(-1) === w.replace(/^both /, "").slice(0, -1));
 };
-const says = (body: Body) => Object.entries(body).map(([n, p]) => `${n} (${p.drawn ? "drawn: " : ""}${[...(p.poses ?? []), ...Object.entries(p.turns ?? {}).map(([a, [lo, hi]]) => `${a} ${lo} to ${hi}`)].join(", ")})`).join("; ");
+const says = (body: Body) => Object.entries(body).map(([n, p]) => `${n} (${p.drawn ? "drawn: " : ""}${[...(p.poses ?? []), ...Object.entries(p.turns ?? {}).map(([a, [lo, hi]]) => `${a} ${lo} to ${hi}`), ...(p.free ? ["or anything, in your own words"] : [])].join(", ")})`).join("; ");
 export const describeBody = says;
 
 const words = (s: string) => moveKey(s).split(" ").filter((w) => w.length > 2);
@@ -109,6 +111,7 @@ export function checkMove(input: MoveInput | null | undefined, body: Body): Move
           if (!d.is) meant[p] = want;
         } else if (typeof how === "string") {
           const pose = (can.poses ?? []).find((x) => moveKey(x) === moveKey(how));
+          if (!pose && can.free && how.trim() && how.length <= MAX_FREE && !/[\u0000-\u001f]/.test(how)) { hold[p] = how; continue; }
           if (!pose) return refuse(`${p} can't go "${oneLine(how, 30)}". It can: ${says({ [p]: can })}`);
           hold[p] = pose;
         } else if (how && typeof how === "object" && !Array.isArray(how) && Object.keys(how).length) {
