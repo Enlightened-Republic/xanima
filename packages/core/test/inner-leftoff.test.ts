@@ -79,13 +79,13 @@ describe("where you left off", () => {
     expect(buildLeftOff(id, on(), { session: SELF, private: true, fresh: true }, T0 + 8 * D)).toBe("");
   });
 
-  it("is given only where the host says nobody else can hear: anything it doesn't vouch for gets nothing", () => {
+  it("is given only where the host says nobody else can hear: anything it doesn't vouch for gets no more than the time", () => {
     const id = start(); turn(id, MAIN, "The owner's surprise is on Friday.", T0);
     for (const s of [MAIN, SELF, "agent:moss:some-new-app:lobby", "agent:moss:telegram:group:-100", "agent:moss:telegram:direct:55"]) for (const p of [undefined, false, "yes", 1])
       expect(buildLeftOff(id, on(), { session: s, fresh: true, ...(p === undefined ? {} : { private: p as never }) }, T0 + H)).toBe("");
     // Vouched for by mistake: a name that says it is shared still wins.
     for (const s of ["agent:moss:discord:channel:123", "agent:moss:telegram:group:-100", "agent:moss:slack:room:9", "agent:moss:telegram:direct:55", "agent:moss:dm:55"]) expect(buildLeftOff(id, on(), { session: s, fresh: true, private: true }, T0 + H)).toBe("");
-    expect(JSON.parse(dispatchWakeTool(id, on(), { action: "left_off", session: SELF, fresh: true, read: true }, T0 + H).text).text).toBe("");
+    expect(JSON.parse(dispatchWakeTool(id, on(), { action: "left_off", session: SELF, fresh: true, read: true }, T0 + H).text).text).toMatch(/^\[What you just know\]\nIt's [^\n]+\.$/); // the time, and nothing else
   });
 
   it("only their own words come back: what they quoted from a text or a page does not return with their authority", () => {

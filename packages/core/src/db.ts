@@ -1169,9 +1169,65 @@ export function migrateV36(db: Database.Database): void {
 }
 
 /**
+ * v37: relationships that last. On how many days two were together (NULL until counted from the
+ * exchanges that are there), what someone is to this agent, the moments that are kept, what is
+ * unsettled (inner-continuity.ts), what two are to each other (inner-ties.ts), their last talks (inner-talk.ts), and how a hangout
+ * was for this agent (inner-together.ts). Additive.
+ */
+export function migrateV37(db: Database.Database): void {
+  const add = (table: string, col: string) => { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`); } catch { /* already there */ } };
+  add("inner_bonds", "days INTEGER");
+  add("inner_bonds", "called TEXT");
+  add("inner_meetups", "how TEXT");
+  add("inner_meetups", "felt REAL");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_bond_moments (
+      id      INTEGER PRIMARY KEY AUTOINCREMENT,
+      bond_id TEXT NOT NULL,
+      what    TEXT NOT NULL,
+      valence REAL NOT NULL,
+      at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_moments_bond ON inner_bond_moments(bond_id, at);
+    CREATE TABLE IF NOT EXISTS inner_bond_rifts (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      bond_id    TEXT NOT NULL,
+      what       TEXT NOT NULL,
+      hurt       REAL NOT NULL,
+      at         INTEGER NOT NULL,
+      settled_at INTEGER,
+      how        TEXT
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_rifts_bond ON inner_bond_rifts(bond_id, settled_at);
+    CREATE TABLE IF NOT EXISTS inner_bond_ties (
+      id          TEXT PRIMARY KEY,
+      bond_id     TEXT NOT NULL,
+      peer        TEXT,
+      what        TEXT NOT NULL,
+      note        TEXT NOT NULL DEFAULT '',
+      state       TEXT NOT NULL,
+      at          INTEGER NOT NULL,
+      since       INTEGER,
+      ended_at    INTEGER,
+      ended_by_me INTEGER NOT NULL DEFAULT 0,
+      news        INTEGER NOT NULL DEFAULT 0,
+      given_to    TEXT
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_ties_bond ON inner_bond_ties(bond_id);
+    CREATE TABLE IF NOT EXISTS inner_bond_talks (
+      id      INTEGER PRIMARY KEY AUTOINCREMENT,
+      bond_id TEXT NOT NULL,
+      they    TEXT,
+      me      TEXT,
+      at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_talks_bond ON inner_bond_talks(bond_id, at);
+  `);
+}
+
+/**
  * v38: sight (inner-sight.ts). Views an agent knows by heart, what was before their eyes last, and
- * what they saw that they kept. The pictures themselves stay with the host. Additive. v37 is taken by relationships (PR 38),
- * which goes in before this one.
+ * what they saw that they kept. The pictures themselves stay with the host. Additive.
  */
 export function migrateV38(db: Database.Database): void {
   db.exec(`
@@ -1539,6 +1595,9 @@ function runMigrations(db: Database.Database): void {
   }
   if (current < 36) {
     migrateV36(db);
+  }
+  if (current < 37) {
+    migrateV37(db);
   }
   if (current < 38) {
     migrateV38(db);

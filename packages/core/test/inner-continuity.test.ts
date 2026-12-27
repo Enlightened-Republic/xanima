@@ -563,7 +563,7 @@ describe("inner continuity: header budget, off switches, tool", () => {
     expect(call({ action: "bond", who: "Ines" }).isError).toBe(true);
     const st = call({ action: "status" }, T0 + 3 * H).text;
     expect(st).toContain("Bonds (1):");
-    expect(st).toContain("Ines · warming (1 exchange in 7d, net +0.8): records and honest notes");
+    expect(st).toContain("Ines · warming (1 exchange in 7d, net +0.8), known 1h, 1 day together: records and honest notes");
     expect(st).toContain("+0.8 traded records (1h ago)");
     expect(st).toMatch(/Own wants and when they come back \(2\):/);
     expect(st).toMatch(/\] Paint the gate · untouched 2h · back in ~22h/);
@@ -574,7 +574,7 @@ describe("inner continuity: header budget, off switches, tool", () => {
     expect(j.continuity.ownWants).toHaveLength(2);
     expect(j.continuity.awayNotes).toHaveLength(1);
     expect(call({ action: "bond", who: "Ines", remove: true }).text).toBe("Bond with Ines forgotten.");
-    expect(call({ action: "nonsense" }).text).toMatch(/action must be status, event, want, wants, done, drop, touch, away, bond, wake_me, unwake, invite, answer or leave/);
+    expect(call({ action: "nonsense" }).text).toMatch(/action must be status, event, want, wants, done, drop, touch, away, bond, wake_me, unwake, invite, answer, leave, ask or end/);
     closeDb(id);
   });
 });

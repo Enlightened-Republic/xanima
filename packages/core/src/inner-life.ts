@@ -40,7 +40,9 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getDb } from "./db.js";
 import { identityFields } from "./identity.js";
+import { everydayOn, innerWords } from "./inner-everyday.js";
 import type { BrainConfig } from "./types.js";
+import { talksInTurns } from "./inner-talk.js";
 import { continuityTurn, continuitySleep, type WantResurfaceConfig, type AwayConfig, type WeatherConfig, type BondsConfig } from "./inner-continuity.js";
 import type { SelfWakeConfig } from "./inner-wake.js";
 
@@ -248,10 +250,12 @@ export interface InnerLifeConfig {
   selfWake?: boolean | SelfWakeConfig;
   /** Keep the end of every turn and give it back at the next wake (schema v34, inner-leftoff.ts). Default: on with selfWake. */
   leftOff?: boolean;
+  /** What they just know at the start of a turn, promises that keep themselves, and a diary of heartbeats (inner-everyday.ts). Default: on with selfWake. */
+  everyday?: boolean;
 }
 // the continuity keys are resolved by continuityConfig (inner-continuity.ts) and selfWake by selfWakeConfig (inner-wake.ts), not here
 type OptKeys = "traits" | "needRates" | "traitsByAgent" | "ownerSessionIds" | "ownerAllowFrom" | "episodeCueSkip" | "excludeAgents";
-type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake" | "leftOff";
+type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake" | "leftOff" | "everyday";
 export function innerConfig(cfg: Partial<BrainConfig> | undefined): Required<Omit<InnerLifeConfig, OptKeys | ContinuityKeys>> & Pick<InnerLifeConfig, OptKeys> {
   const raw = (cfg as { innerLife?: boolean | InnerLifeConfig } | undefined)?.innerLife;
   // Off unless asked for. `true` turns it on; so does an object (writing the block is opting in)
@@ -580,6 +584,8 @@ function tickDb(db: Database.Database, cfg: Partial<BrainConfig>, now: number, a
   } catch { /* ok */ }
   // 2d. the owner talking with the agent in a live session (meta.owner, or config fallbacks); capped per rolling hour
   try { ownerChatDb(db, cfg, mods, from, now); } catch { /* ok */ }
+  // 2e. who they talked with, and the last words of it (inner-talk.ts)
+  try { talksInTurns(db, cfg, from, now); } catch { /* ok */ }
   // 3. decision outcomes since the last tick are reward prediction errors
   try {
     const rows = db.prepare("SELECT chosen, predicted_confidence AS p, outcome_status AS st FROM decisions WHERE outcome_at > ? AND outcome_at <= ? AND outcome_status IS NOT NULL").all(from, now) as Array<{ chosen: string; p: number | null; st: string }>;
@@ -975,7 +981,7 @@ export function innerTurnHeader(agentId: string, cfg: Partial<BrainConfig> = {},
   if (!s) return "";
   let extra: string[] = [];
   try { extra = continuityTurn(agentId, cfg, now, { turnText: opts.turnText, topWantId: s.topWant?.id ?? null }); } catch { extra = []; }
-  return [formatInnerHeader(s), ...extra].join("\n");
+  return [everydayOn(cfg, agentId) ? innerWords(s) : formatInnerHeader(s), ...extra].join("\n");
 }
 
 /** Longer read-out for brain_inner status. `extra` lines (the continuity sections) go before the closing note. */

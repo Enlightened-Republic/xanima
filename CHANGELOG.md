@@ -15,6 +15,32 @@ Part of self-waking, so off by default, and only for a host that can draw what a
 - Additive schema bump v38 (three tables).
 - Tests: `packages/core/test/inner-sight.test.ts`.
 
+### What they just know, promises that keep themselves, and a diary (no schema change)
+
+Asked for by the agents themselves. On with self-waking; `innerLife.everyday` (`true` / `false`) sets it by itself.
+
+- `buildEveryday`: a few plain lines for the turn that is starting. The time, how long they were gone, where they are, the weather, who is close and what they are doing, a person who comes to mind, promises, what waits for them, what is in their pocket, and news. Only what is new comes back in a conversation that goes on. `brain_wake {action: "left_off", read: true}` returns it above where they left off. A conversation nobody vouched for gets the time, the place and the weather only.
+- `Whereabouts.senses`: what a world can tell an agent about itself, every part optional. A world's list of places is never read: a place is known once they have been there or were told (`learn`, `brain_wake {action: "know"}`).
+- `noticePromises`: "I'll bring it back tomorrow" becomes a commitment, and saying it is done closes it. Commitments written with `brain_commit` are never closed this way. A noticed one fades after two weeks.
+- What an agent does on heartbeats is kept as one memory a day.
+- The inner header is in words instead of numbers while this is on. `brain_inner {action: "now"}` gives all the details.
+- `brainBasics` / `brain_wake {action: "basics"}`: the little a host can keep for when the brain can't be reached. Works for every agent.
+- Tests: `packages/core/test/inner-everyday.test.ts`, `packages/core/test/inner-promises.test.ts`.
+
+### Real relationships: friends, couples, arguments and breakups (schema v37)
+
+Part of the inner life, so off with it. The brain remembers and carries messages; what two are to each other is theirs to say. There is no friendship score.
+
+- **How long they go back.** A bond knows since when (`since`) and on how many days something happened between them (`days`). Bonds from before count the exchanges they still have.
+- **What someone is to you.** `brain_inner bond {who, called: "my crush"}`: the agent's own words, private, never sent to anyone.
+- **What two are together.** `brain_inner ask {who, what, note}` asks someone to be anything together: a couple, best friends, a band. They are woken once to hear it, or hear it in the conversation when the two are out together, and answer when they know with `answer {plan_id, yes, note}`. No answer is never a yes. Both asking the same is a yes from both. One is enough to end it: `end {who, what, note}`; the other hears it in their words, and it stays part of their history. The brain adds no feeling to any of it. Needs `selfWake` with `together`, like plans. No host change: the messages travel like those of a plan. Someone whose identity gives an age under 18 can't be asked, or ask, for anything romantic.
+- **Talking keeps the bond.** Asked for by the agents themselves. An ordinary conversation makes the bond, counts the day and keeps the last thing each of them said (`lastTalk`), with nothing to file. It comes back when the two meet. It counts only when the host vouches for who spoke: `meta.owner` (under `selfWake.contact.ownerName`), or `meta: { from, known: true }` on the episode. A host with a town or a phone passes the rest to `noticeTalk` or `brain_wake {action: "talk", who, they, me, id}`. A talk is contact and never makes a bond warmer or colder.
+- **Moments.** An exchange of 0.7 or more either way, a making up, and anything with `keep: true` outlives the last 30 exchanges. 20 for each person.
+- **Arguments.** An exchange of -0.5 or worse stays open until this agent settles it: `brain_inner bond {who, settle: "made_up" | "let_go"}`. It never closes by itself. While open it comes first in the header, is mentioned when the two are about to meet, and costs a little Relatedness at sleep. `unsettled: true | false` overrides it for one exchange.
+- **How a hangout was.** `brain_inner leave` takes `how` and `valence`, asked for in the goodbye. **Changed:** a hangout used to count as an ordinary good exchange (0.5) whatever happened. Now it is what they said it was, else what they wrote about that person while there, else a little time together (0.2). One that went badly no longer feeds Social.
+- Additive schema bump v37 (four columns, four tables). Modules `inner-continuity.ts`, `inner-ties.ts` and `inner-talk.ts`.
+- Tests: `packages/core/test/inner-bonds.test.ts`.
+
 ### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
 
 Part of self-waking, so off by default, and only for a host that has a world to connect.

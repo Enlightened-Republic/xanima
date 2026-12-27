@@ -5,7 +5,7 @@ import { getDb, getMeta, setMeta, closeDb } from "../src/db.js";
 // xanima-core's db.ts keeps the migration target (16) as a module-local
 // constant and does not export it. The clawbrain-v4 test imported a
 // `SCHEMA_VERSION` symbol; here we assert against the known current value.
-const SCHEMA_VERSION = 38; // v38 = inner-life sight, v36 = inner-life moves and hosts, v35 = inner-life plans and hangouts, v34 = inner-life habits and left-off, v33 = inner-life contact, v32 = inner-life self-waking, v31 = inner-life continuity, v30 = mood ladder, v29 = inner life, v28 = task frames + handoffs (v27 = procedures, v26 = created_at / accessed_at indexes)
+const SCHEMA_VERSION = 38; // v38 = inner-life sight, v37 = lasting friendships and open arguments, v36 = inner-life moves and hosts, v35 = inner-life plans and hangouts, v34 = inner-life habits and left-off, v33 = inner-life contact, v32 = inner-life self-waking, v31 = inner-life continuity, v30 = mood ladder, v29 = inner life, v28 = task frames + handoffs (v27 = procedures, v26 = created_at / accessed_at indexes)
 
 function freshAgent(): string {
   return `test-${randomUUID().slice(0, 8)}`;

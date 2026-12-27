@@ -327,21 +327,24 @@ export {
 export {
   continuityConfig, addWants, touchWant, dueWant, innerAway, awayText, composeAwayItems, foldAwayNotes, durationWords,
   weatherText, weatherData, composeWeather, recentWeather, feelingPhrase,
-  bondUpdate, bondRemove, listBonds, bondDirection, bondSleep, BOND_DIRECTIONS, BOND_WARM_AT, BOND_COOL_AT,
+  bondUpdate, bondRemove, listBonds, bondDirection, bondSleep, SETTLE, UNSETTLED_AT, BOND_DIRECTIONS, BOND_WARM_AT, BOND_COOL_AT,
   continuityTurn, continuitySleep, continuitySnapshot, formatContinuityStatus, MAX_WANTS_PER_IMPORT,
 } from "./inner-continuity.js";
 export type {
   ContinuityConfig, WantResurfaceConfig, AwayConfig, WeatherConfig, BondsConfig, ImportWantsResult, DueWant, AwayInput, AwayResult,
-  WeatherData, WeatherMoodlet, BondDirection, BondView, BondInput, BondResult, ContinuitySnapshot,
+  WeatherData, WeatherMoodlet, BondDirection, Settle, BondView, BondInput, BondResult, ContinuitySnapshot,
 } from "./inner-continuity.js";
 // inner life, self-waking (v32): wants that start a turn
 export {
   selfWakeConfig, selfWakeOn, claimWake, finishWake, readWakeReply, wakeLine, addWakeNote, changeWakeNote, cancelWakeNote, signalWake,
-  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, MAX_WAKE_NOTES, recordContact, contactOn, togetherOn, invite, answerInvite, leaveTogether, takeOut, sentOut, deliverIn, movesOf, keepMove, usedMove, readWhereabouts, see, keepSight, sightsOf, lookFor, inFront, sightBook,
+  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, MAX_WAKE_NOTES, recordContact, contactOn, togetherOn, invite, answerInvite, askToBe, endBeing, answerToBe, leaveTogether, takeOut, sentOut, deliverIn, movesOf, keepMove, usedMove, readWhereabouts, see, keepSight, sightsOf, lookFor, inFront, sightBook,
 } from "./inner-wake.js";
 export { sameEvent, parseEvery } from "./inner-notes.js";
 export { saveLeftOff, ownWords, buildLeftOff, leftOffOn } from "./inner-leftoff.js";
 export type { LeftOffInput, LeftOffRead } from "./inner-leftoff.js";
+export { brainBasics, buildEveryday, everydayDetails, everydayOn, learn, knownTo } from "./inner-everyday.js";
+export type { EverydayRead, Senses, Known } from "./inner-everyday.js";
+export { promisesIn, deedsIn, noticePromises, saidPromises } from "./inner-promises.js";
 export { contactConfig, CONTACT_KINDS, CONTACT_FROM } from "./inner-contact.js";
 export type { ContactAlert, ContactConfig, ContactKind, ContactFrom, WaitingContact } from "./inner-contact.js";
 export { checkMove, describeBody, fitMove, notDrawn, moveKey, MAX_MOVES } from "./inner-moves.js";
@@ -426,3 +429,6 @@ export {
   identityStatus, listValues, dispatchIdentityTool, recordIdentityImport, lockedFieldChange, acceptHeldIdentityChange,
 } from "./identity.js";
 export type { IdentityConfig, IdentityRequest, IdentityResult, IdentityChangeRow, AttestedProvenance, IdentityStatus, IdentityLine } from "./identity.js";
+export type { Tie, TieResult, TieBody } from "./inner-ties.js";
+export { noticeTalk, talkWords, TALK_GAP } from "./inner-talk.js";
+export type { Talk, TalkInput } from "./inner-talk.js";
