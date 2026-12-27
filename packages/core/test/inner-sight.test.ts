@@ -106,6 +106,15 @@ describe("look at that", () => {
   });
 });
 
+it("what keeps stirring in the same picture gets boring, and someone walking into it does not", () => {
+  fresh();
+  const a = scene(3), b = a.map((v, i) => (i % SIGHT_W > 3 && i % SIGHT_W < 8 && Math.floor(i / SIGHT_W) > 12 && Math.floor(i / SIGHT_W) < 17 ? (v + 90) % 256 : v)); // a small thing going back and forth
+  let looks = 0; for (let s = 0; s < 600; s++) if (look(s % 2 ? a : b, T0 + s * SEC).look) looks++;
+  expect(look(b, T0 + 600 * SEC).change).toBeGreaterThan(0.01); expect(looks).toBeGreaterThan(1); expect(looks).toBeLessThan(9);
+  const big = a.map((v, i) => (i % SIGHT_W > 14 && i % SIGHT_W < 24 ? 255 - v : v));
+  expect(look(big, T0 + 601 * SEC)).toMatchObject({ look: true });
+});
+
 describe("waking for something they saw", () => {
   const saw = (id: string) => ({ moving: false, saw: { id, what: "A heron by the pond.", picture: "p/1.jpg" } });
   it("wakes once for one thing, with the picture, and not without limit", () => {

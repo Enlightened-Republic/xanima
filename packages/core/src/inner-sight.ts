@@ -29,6 +29,8 @@ export const MAX_VIEWS = 2000;
 const FLAT = 5;
 /** Two views nearer than this are the same view. */
 const SAME = 0.16;
+/** The same stirring in the same view is looked at again after this long, then twice that, and so on. */
+const STIR = 10_000, STIR_MAX = 15 * MIN;
 /** From here on something is worth a look. */
 const WORTH_A_LOOK = 0.35;
 
@@ -101,10 +103,10 @@ export function seeDb(db: Database.Database, v: View, now: number, o: SeeOptions
   if (!v || v.grey?.length !== CELLS) throw new Error(`a view is ${SIGHT_W} x ${SIGHT_H} greys, ${CELLS} numbers`);
   const place = oneLine(v.place, 100), { sig, spread } = signature(v.grey);
   return db.transaction((): Glimpse => {
-    const was = db.prepare("SELECT grey, view, at, looked_at FROM inner_eyes WHERE id = 1").get() as { grey: Buffer; view: string | null; at: number; looked_at: number } | undefined;
+    const was = db.prepare("SELECT grey, view, at, looked_at, stirs, usual FROM inner_eyes WHERE id = 1").get() as { grey: Buffer; view: string | null; at: number; looked_at: number; stirs: number; usual: number } | undefined;
     const hurry = !!was && now - was.looked_at < Math.max(0, o.lookEvery ?? 5) * 1000;
     const recent = was && now - was.at < 10_000 ? was : undefined, m: { change: number; at?: { x: number; y: number } } = recent ? moved(v.grey, recent.grey) : { change: 0 };
-    const remember = (view: string | null, looked = false) => db.prepare("INSERT INTO inner_eyes (id, grey, view, place, at, looked_at) VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET grey = excluded.grey, view = excluded.view, place = excluded.place, at = excluded.at, looked_at = excluded.looked_at").run(Buffer.from(Uint8Array.from(v.grey)), view, place, now, looked ? now : was?.looked_at ?? 0);
+    const remember = (view: string | null, looked = false, stirs = 0, usual = 0) => db.prepare("INSERT INTO inner_eyes (id, grey, view, place, at, looked_at, stirs, usual) VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET grey = excluded.grey, view = excluded.view, place = excluded.place, at = excluded.at, looked_at = excluded.looked_at, stirs = excluded.stirs, usual = excluded.usual").run(Buffer.from(Uint8Array.from(v.grey)), view, place, now, looked ? now : was?.looked_at ?? 0, stirs, usual);
     if (v.blocked || spread < FLAT) { remember(null); return { look: false, why: "blocked", novelty: 0, change: m.change, view: null }; }
 
     let best: ViewRow | undefined, near = 1;
@@ -113,7 +115,10 @@ export function seeDb(db: Database.Database, v: View, now: number, o: SeeOptions
     const novelty = known ? 1 - used(known.seen) * kept(known.seen, now - known.last_at) : 1;
     // Looking at one thing for a minute is seeing it once, not sixty times.
     const still = !!known && known.seen > 0 && recent?.view === known.id;
-    const fresh = !still && novelty >= WORTH_A_LOOK, something = !v.moving && !!recent && m.change >= 0.01;
+    const fresh = !still && novelty >= WORTH_A_LOOK, stirred = !v.moving && !!recent && m.change >= 0.01;
+    // A flag in the wind is worth a look, and then less and less. Someone walking into the same picture is news again.
+    const same = !!recent && recent.view === known?.id, stirs = same ? recent.stirs : 0, usual = same ? recent.usual : 0;
+    const something = stirred && (stirs === 0 || m.change > 2.5 * usual || now - was!.looked_at >= Math.min(STIR_MAX, STIR * 2 ** stirs));
     let view = known?.id ?? null;
     if (known) { if (!(fresh && hurry) && (!still || now - known.last_at >= MIN)) db.prepare("UPDATE inner_views SET seen = seen + 1, last_at = ? WHERE id = ?").run(now, known.id); }
     else {
@@ -123,7 +128,7 @@ export function seeDb(db: Database.Database, v: View, now: number, o: SeeOptions
         db.prepare("DELETE FROM inner_views WHERE id = (SELECT id FROM inner_views WHERE id != ? AND id NOT IN (SELECT view FROM inner_sights WHERE view IS NOT NULL AND felt != '') ORDER BY seen, last_at LIMIT 1)").run(view);
     }
     const look = (fresh || something) && !hurry;
-    remember(view, look);
+    remember(view, look, look && something ? Math.min(stirs + 1, 12) : stirs, same ? 0.8 * usual + 0.2 * m.change : m.change);
     return { look, why: fresh ? "new" : something ? "changed" : "familiar", novelty, change: m.change, ...(something && m.at ? { at: m.at } : {}), view };
   }).immediate();
 }

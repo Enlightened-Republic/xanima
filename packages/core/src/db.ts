@@ -1190,7 +1190,9 @@ export function migrateV38(db: Database.Database): void {
       view      TEXT,
       place     TEXT NOT NULL DEFAULT '',
       at        INTEGER NOT NULL,
-      looked_at INTEGER NOT NULL DEFAULT 0
+      looked_at INTEGER NOT NULL DEFAULT 0,
+      stirs     INTEGER NOT NULL DEFAULT 0,
+      usual     REAL NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS inner_sights (
       id      TEXT PRIMARY KEY,
