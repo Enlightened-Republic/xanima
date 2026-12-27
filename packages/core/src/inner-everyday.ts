@@ -26,6 +26,7 @@ import { innerHasTables, innerLifeEnabled, innerSnapshot, innerTickDb, type Inne
 import { noticeTalk } from "./inner-talk.js";
 import { selfWakeOn, type Whereabouts } from "./inner-wake.js";
 import { listCommitments, type CommitmentView } from "./plans.js";
+import { looksLikeInjection } from "./quarantine.js";
 import type { BrainConfig } from "./types.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -279,16 +280,23 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
 /** Those who mean something to them go before whoever they talked with last. */
 const close = (b: BondView) => (b.line ? 4 : 0) + (b.called ? 4 : 0) + (b.ties.length ? 4 : 0) + Math.min(3, b.days / 10);
 
+/** The few things they remember that matter most and still hold. Nothing marked sensitive: a host keeps this in a file. */
+function mattersMost(db: Database.Database, now: number): string {
+  const rows = db.prepare(`SELECT label, content FROM nodes WHERE type IN ('semantic', 'schema') AND status = 'active' AND (valid_until IS NULL OR valid_until > ?) AND sensitivity != 'sensitive'
+    AND source_type != 'inference' AND confidence_score >= 0.6 ORDER BY importance * confidence_score DESC, id LIMIT 24`).all(now) as Array<{ label: string; content: string }>;
+  const say = (m: { label: string; content: string }) => { const all = text(m.content, 1000) || text(m.label, 200); return (all.length > 160 ? `${all.slice(0, 159).replace(/\s+\S*$/, "")}…` : all).replace(/[.;]+$/, ""); };
+  return [...new Set(rows.filter((m) => !looksLikeInjection(`${m.label} ${m.content}`)).map(say).filter(Boolean))].slice(0, 8).join("; ");
+}
 /**
- * Who they are, where they were, with what, who their people are and what they promised. Short, without
- * anybody else's words, and quick to make. For the host to keep and give back in a private conversation
+ * Who they are, where they were, with what, who their people are, what they promised and what matters most
+ * of what they remember. Short, without anybody else's words, and quick to make. For the host to keep and give back in a private conversation
  * when the brain is down or too slow to answer.
  */
 export function brainBasics(agentId: string, cfg: Partial<BrainConfig>, now = Date.now()): string {
-  const db = getDb(agentId), k = load(db);
+  const db = getDb(agentId), k = load(db), most = mattersMost(db, now);
   const me = text((db.prepare("SELECT identity FROM self_model WHERE id = 'singleton'").get() as { identity?: string } | undefined)?.identity, 600);
   const people = [...listBonds(agentId, cfg, now)].sort((a, b) => close(b) - close(a)).slice(0, 6).map((b) => (b.line ? `${b.who} (${b.line})` : b.who)), s = k.world?.senses;
-  return [me ? `Who you are: ${me}` : "", k.world?.place ? `You were at ${k.world.place}.` : "", s ? pocket(s).replace(/You're holding/, "You were holding").replace(/You have/, "You had") : "", people.length ? `Your people: ${people.join("; ")}.` : "", promises(agentId, cfg, 3, now)].filter(Boolean).join("\n");
+  return [me ? `Who you are: ${me}` : "", k.world?.place ? `You were at ${k.world.place}.` : "", s ? pocket(s).replace(/You're holding/, "You were holding").replace(/You have/, "You had") : "", people.length ? `Your people: ${people.join("; ")}.` : "", promises(agentId, cfg, 3, now), most ? end(`You remember: ${most}`) : ""].filter(Boolean).join("\n");
 }
 
 /** Everything they could know when they stop and think about it: the details behind the few lines of a turn. */
