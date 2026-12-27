@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../src/db.js";
 import { innerTick } from "../src/inner-life.js";
-import { claimWake, finishWake, invite, answerInvite, leaveTogether, takeOut, sentOut, deliverIn, addWakeNote, wakeStatus, dispatchWakeTool, movesOf, keepMove, usedMove, type ClaimOptions, type FinishInput, type Whereabouts } from "../src/inner-wake.js";
+import { claimWake, finishWake, invite, answerInvite, leaveTogether, takeOut, sentOut, deliverIn, addWakeNote, wakeStatus, dispatchWakeTool, movesOf, keepMove, usedMove, intentOf, keepIntent, type ClaimOptions, type FinishInput, type Whereabouts } from "../src/inner-wake.js";
+import type { Intent } from "../src/inner-intent.js";
 import { checkMove, fitMove, notDrawn, describeBody, MAX_MOVES, type Body, type MoveInput } from "../src/inner-moves.js";
 
 const MIN = 60_000, H = 60 * MIN, T0 = Date.UTC(2026, 10, 2, 12);
@@ -123,15 +124,67 @@ describe("cut off in the middle of something", () => {
 });
 
 describe("what they started has come to its end", () => {
-  it("gives them the next word once, without waiting for the rest period", () => {
-    const id = some(), done = { id: "w7", what: "You've arrived at the pond." };
-    const w = claimWake(id, FREE, T0, { world: at("the pond", { finished: done }) }).wake!;
-    expect(w).toMatchObject({ kind: "world", key: "world-done:w7" }); expect(w.prompt).toMatch(/arrived at the pond.*What now\?/s);
-    finishWake(id, FREE, w.id, { ok: true, text: "I'll sit here." }, T0);
-    expect(claimWake(id, FREE, T0, { world: at("the pond", { finished: done }) }).wake).toBeNull();
+  const PLAN: Intent = { id: "w7", acts: ["go to the pond", "pick up the pencil", "write my name"], at: 1, because: "I feel like it" };
+  const ask = (id: string, now = T0, w = at("the pond"), c = FREE) => claimWake(id, c, now, { world: w }).wake;
+  it("went as they thought: nobody is asked, and it costs no wake", () => {
+    const id = some();
+    expect(ask(id, T0, at("the pond", { finished: { id: "w7", what: "You've arrived at the pond." } }))).toBeNull();
+    keepIntent(id, FREE, { ...PLAN, at: 2, end: { id: "w7:2", ok: true } });
+    expect(ask(id)).toBeNull();
+    expect(wakeStatus(id, FREE, T0)!.last24h).toBe(0);
+  });
+  it("went differently: asked once, and told what they had in mind, how far it got and why", () => {
+    const id = some(); keepIntent(id, FREE, { ...PLAN, end: { id: "w7:1", ok: false, why: "The pencil is gone." } });
+    const w = ask(id)!;
+    expect(w).toMatchObject({ kind: "world", key: "world-done:w7:1" });
+    expect(w.prompt).toContain('You set out to do this: "go to the pond", then "pick up the pencil", then "write my name". Done so far: "go to the pond". Then "pick up the pencil" didn\'t go as you thought: The pencil is gone. Nobody asked you for anything. What now?');
+    finishWake(id, FREE, w.id, { ok: true, text: "I'll look around." }, T0);
+    expect(ask(id, T0 + 2 * MIN)).toBeNull();
+  });
+  it("the world can say so itself, for something without a plan", () => {
+    const id = some(), blocked = { id: "x", what: "The gate is shut.", ok: false };
+    expect(ask(id, T0, at("", { finished: blocked, moving: true }))).toBeNull();
+    expect(ask(id, T0, at("the pond", { finished: blocked }))!.prompt).toContain("The gate is shut.");
+  });
+  it("asked for at the end: told once, when it is all done", () => {
+    const id = some(); keepIntent(id, FREE, { ...PLAN, tell: true });
+    expect(ask(id, T0, at("the pond", { finished: { id: "w7", what: "There." } }))).toBeNull(); // not yet
+    keepIntent(id, FREE, { ...PLAN, at: 2, tell: true, end: { id: "w7:2", ok: true } });
+    expect(ask(id)!.prompt).toMatch(/then "write my name"\. That's done\./);
+  });
+  it("a turn that failed is made up for, never within a minute", () => {
+    const id = some(); keepIntent(id, FREE, { ...PLAN, end: { id: "w7:1", ok: false, why: "gone" } });
+    finishWake(id, FREE, ask(id)!.id, { ok: false, error: "boom" }, T0);
+    expect(ask(id, T0 + MIN / 2)).toBeNull(); expect(ask(id, T0 + 2 * MIN)!.key).toBe("world-done:w7:1");
+  });
+  it("another plan that goes wrong right away waits a minute too", () => {
+    const id = some(); keepIntent(id, FREE, { ...PLAN, end: { id: "a:1", ok: false } });
+    finishWake(id, FREE, ask(id)!.id, { ok: true, text: "Again." }, T0);
+    keepIntent(id, FREE, { ...PLAN, end: { id: "b:1", ok: false } });
+    expect(ask(id, T0 + MIN / 2)).toBeNull(); expect(ask(id, T0 + 2 * MIN)!.key).toBe("world-done:b:1");
+  });
+  it("respects the daily cap", () => {
+    const id = some(); keepIntent(id, FREE, { ...PLAN, end: { id: "w7:1", ok: false } });
+    expect(ask(id, T0, at("the pond"), cfg({ unlimited: [], dailyMax: 0 }))).toBeNull();
+  });
+  it("out with someone they get the next word all the same, or the other would wait for them", () => {
+    const t = two(), bench = at("the bench");
+    t.end("Moss", t.claim("Moss", bench)!.id, { text: "I'll get us something." });
+    const w = t.claim("Moss", at("the cart", { finished: { id: "w1", what: "You've arrived at the cart." } }))!;
+    expect(w.key).toBe("world-done:w1"); expect(w.session).toMatch(/^together:/); expect(w.prompt).not.toContain("Nobody asked you");
   });
   it("arriving where someone is waiting opens the hangout instead", () => {
     expect(two().claim("Moss", at("the bench", { finished: { id: "w1", what: "You've arrived at the bench." } }))!.key).toMatch(/^together-open/);
+  });
+  it("is kept as it was, through the brain service too, and nonsense is not", () => {
+    const id = some(), call = (a: object) => JSON.parse(dispatchWakeTool(id, FREE, a as Record<string, unknown>, T0).text) as Record<string, unknown>;
+    expect(call({ action: "intent" })).toEqual({ intent: null });
+    expect(call({ action: "intent_keep", intent: { ...PLAN, junk: 1 } })).toEqual({ ok: true });
+    expect(call({ action: "intent" })).toEqual({ intent: PLAN });
+    for (const bad of [{ ...PLAN, at: 3 }, { ...PLAN, at: -1 }, { ...PLAN, acts: [] }, { ...PLAN, acts: ["a", ""] }, { ...PLAN, acts: Array(6).fill("wave") }, { ...PLAN, id: 7 }, "x"]) expect(call({ action: "intent_keep", intent: bad })).toEqual({ ok: false });
+    expect(call({ action: "intent" })).toEqual({ intent: PLAN });
+    call({ action: "intent_keep", intent: null }); expect(intentOf(id, FREE)).toBeNull();
+    expect(keepIntent(id, { innerLife: true } as Cfg, PLAN)).toBe(false);
   });
 });
 

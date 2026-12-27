@@ -4,6 +4,15 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Decide once, and it happens (no schema change)
+
+Part of a body in a world, so off by default.
+
+- An agent can set out to do up to five things in a row in one answer. `intentOf` / `keepIntent` (`brain_wake {action: "intent" | "intent_keep"}`) remember how far it got. Module `inner-intent.ts`, one row in `meta_kv`.
+- **Changed:** `world.finished` no longer wakes an agent when things went as it thought. It is woken when something went differently (`finished.ok: false`, or a plan that ended with `ok: false`), when it asked to hear at the end, or when it is out with someone.
+- A turn like that which failed is made up for, with a minute between two.
+- Tests: `packages/core/test/inner-world.test.ts`.
+
 ### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
 
 Part of self-waking, so off by default, and only for a host that has a world to connect.
