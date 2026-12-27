@@ -4,6 +4,18 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
+
+Part of self-waking, so off by default, and only for a host that has a world to connect.
+
+- `claimWake` takes `world`: where the agent's body is. A hangout at a place that world knows starts when they have walked there. Each is told once that it's time, and going stays their choice. Stepping away is allowed, and what was said waits for them.
+- `world.unfinished` wakes an agent whose turn was cut off in the middle of doing something, before anything else, at most three times. In a hangout it goes on in that conversation. `world.finished` gives them the next word when something they started has come to its end.
+- `claimWake` takes `host: { id, run }`. After a hard kill the next run of the same host takes its unfinished turns back at once. Before, that agent could not be woken for half an hour.
+- `finishWake` takes `did` (doing something without a word is not silence) and `unfinished` (try again in a minute, not five).
+- `checkMove`, `keepMove`, `movesOf`, `usedMove`, and `brain_wake {action: "moves" | "move_keep" | "move_used"}`: moves an agent makes up from its body's parts, kept by name. Module `inner-moves.ts`.
+- Additive schema bump v36 (one column, one table).
+- Tests: `packages/core/test/inner-world.test.ts`.
+
 ### Plans that wake everyone, and hangouts that stay open (schema v35)
 
 Part of self-waking, so off by default. `selfWake.together: false` turns it off by itself.

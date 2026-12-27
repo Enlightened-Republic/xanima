@@ -29,7 +29,8 @@ import { durationWords } from "./inner-continuity.js";
 import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
-import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, pickTogether, sentDb, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
+import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
+import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -61,8 +62,11 @@ export interface SelfWakeConfig {
   together?: boolean;
   /** Turns each in one hangout for every agent not in `unlimited`. Default 20. Unlimited ones have 200. */
   hangoutTurns?: number;
+  /** Read by the host: a world these agents have a body in. Off by default. See docs/INNER-LIFE.md. */
+  world?: WorldConfig;
 }
-export type ResolvedSelfWake = Required<Omit<SelfWakeConfig, "agents" | "pulseSeconds" | "contact">> & { agents: string[] | null };
+export interface WorldConfig { /** Where the world answers. */ url: string; /** Name of the environment variable that holds its bearer token. */ tokenEnv?: string }
+export type ResolvedSelfWake = Required<Omit<SelfWakeConfig, "agents" | "pulseSeconds" | "contact" | "world">> & { agents: string[] | null };
 
 const lower = (xs: unknown): string[] => (Array.isArray(xs) ? xs.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : []);
 const numOr = (v: unknown, d: number, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d);
@@ -114,7 +118,7 @@ export function wakeLine(agentId: string, key: string, favoured: boolean, rest: 
 
 // ─── storage ─────────────────────────────────────────────────────────────────
 
-export type WakeKind = "need" | "want" | "note" | "contact" | "together";
+export type WakeKind = "need" | "want" | "note" | "contact" | "together" | "world";
 /** "lost": the turn was cut off (a restart), so it says nothing about the agent or the model. */
 export type WakeOutcome = "acted" | "passed" | "failed" | "lost";
 interface WakeRow { id: string; kind: WakeKind; key: string; reason: string; urge: number; line: number; at: number; status: "started" | WakeOutcome; ended_at: number | null; error: string | null }
@@ -132,7 +136,22 @@ const LOST_MS = 30 * MIN;
 
 export type WakeSkip = "off" | "paused" | "already_awake" | "resting" | "daily_cap" | "in_conversation" | "nothing_strong_enough";
 export interface WakeOrder { id: string; kind: WakeKind; key: string; reason: string; urge: number; line: number; prompt: string; /** Group chats and hangouts this wake is about to answer. While it runs, pass them as `busyChats` for the others in them. */ chats: string[]; /** The conversation it belongs in, when it is not the agent's own. */ session?: string }
-export interface ClaimOptions { busyChats?: readonly string[] }
+/** Where this agent's body is, as the world says. `place` is "" on the way somewhere. */
+export interface Whereabouts {
+  place: string; moving?: boolean;
+  /** Every place the world knows by name. A hangout anywhere else needs no walking. */
+  places?: readonly string[];
+  /** Something they were in the middle of when a turn was cut off, and that waits as it was. */
+  unfinished?: { id: string; what: string };
+  /** Something they started that has come to its end since they last looked. */
+  finished?: { id: string; what: string };
+}
+export interface ClaimOptions {
+  busyChats?: readonly string[];
+  world?: Whereabouts;
+  /** Which host this is and which run of it. Turns of an earlier run of the same host are over: they died with it. */
+  host?: { id: string; run: string };
+}
 /** `out`: messages for other agents that wait to be carried over (`takeOut`). */
 export type WakeClaim = ({ wake: WakeOrder; skip?: undefined } | { wake: null; skip: WakeSkip }) & { out?: number };
 
@@ -150,6 +169,11 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
   const claim = db.transaction((): WakeClaim => {
     if (pauseRow(db).paused_at !== null) return no("paused");
     db.prepare("UPDATE inner_wakes SET status = 'lost', ended_at = ? WHERE status = 'started' AND at <= ?").run(now, now - LOST_MS);
+    // The host was killed under these turns, so nobody will ever report them.
+    if (opts.host) for (const w of db.prepare("SELECT id, kind, key FROM inner_wakes WHERE status = 'started' AND host LIKE ? ESCAPE '!' AND host != ?").all(`${likeText(opts.host.id)}/%`, hostKey(opts.host)) as Array<{ id: string; kind: WakeKind; key: string }>) {
+      db.prepare("UPDATE inner_wakes SET status = 'lost', ended_at = ?, error = 'the host was killed' WHERE id = ?").run(now, w.id);
+      giveBack(db, agentId, cfg, w, { ok: false, text: "", outcome: "lost", soon: true }, now);
+    }
     if (db.prepare("SELECT 1 FROM inner_wakes WHERE status = 'started'").get()) return no("already_awake");
     const unlimited = isUnlimited(c, agentId), capped = !unlimited && (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${CARRIES_ON}) AND at > ?`).get(now - DAY) as { n: number }).n >= c.dailyMax;
     const limits = contactOn(cfg, agentId) ? contactConfig(cfg) : null, busy = opts.busyChats ?? [];
@@ -157,15 +181,28 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     const contact = limits && unlimited ? { ...limits, chatTextsPerHour: 0 } : limits;
     // Someone reaching out does not wait for the rest period, and has its own limits.
     const also = contact ? () => alsoWaiting(db, contact, busy) : () => ({ text: "", chats: [] as string[] });
-    const start = (pick: Pick): WakeClaim => { const a = also(); return { wake: record(db, { ...pick, prompt: a.text ? pick.prompt.replace(CLOSE, `${a.text} ${CLOSE}`) : pick.prompt, chats: a.chats }, now) }; };
-    // What they set themselves comes first, at the moment they asked for.
+    const start = (pick: Pick): WakeClaim => { const a = also(); return { wake: record(db, { ...pick, prompt: a.text ? pick.prompt.replace(CLOSE, `${a.text} ${CLOSE}`) : pick.prompt, chats: a.chats }, now, opts.host) }; };
+    const world = opts.world, together = c.together ? { now, capped, busy, maxTurns: unlimited ? MAX_TURNS_UNLIMITED : c.hangoutTurns, ...(world ? { world } : {}) } : null;
+    // Cut off in the middle of something: that comes before anything new. With company, it waits for that conversation.
+    const half = world?.unfinished;
+    if (half && !capped && !(together && withCompany(db, world))) {
+      const wake = halfDone(db, half, now);
+      if (wake) return { wake: record(db, wake, now, opts.host) };
+    }
+    // What they set themselves comes next, at the moment they asked for.
     const enough = (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE kind = 'note' AND at > ?").get(now - HOUR) as { n: number }).n >= NOTE_WAKES_PER_HOUR;
     const own = capped || enough ? null : dueNote(db, now);
     if (own) return start(own);
     const call = contact && pickContact(db, contact, now, capped, busy);
-    if (call) return { wake: record(db, call, now) };
-    const meet = c.together ? pickTogether(db, agentId, cfg, { now, capped, busy, maxTurns: unlimited ? MAX_TURNS_UNLIMITED : c.hangoutTurns }) : null;
-    if (meet) { const wake = record(db, meet.pick, now); meet.after(wake.id); return { wake }; }
+    if (call) return { wake: record(db, call, now, opts.host) };
+    const meet = together && pickTogether(db, agentId, cfg, together);
+    if (meet) { const wake = record(db, meet.pick, now, opts.host); meet.after(wake.id); return { wake }; }
+    // Something they started has come to its end (they got there): what next is theirs to say, right away.
+    const done = world?.finished;
+    if (done && !capped && !world.moving && !db.prepare("SELECT 1 FROM inner_wakes WHERE key = ?").get(`world-done:${done.id}`)) {
+      const session = together ? outNow(db) : null;
+      return { wake: record(db, { kind: "world", key: `world-done:${done.id}`, reason: oneLine(done.what, 200), urge: 1, line: 0, prompt: `${oneLine(done.what, 300)} ${session ? "" : "Nobody asked you for anything. "}What now? You can go on with what you had in mind, do something else, or let it be. If you let it pass, say so.`, chats: [], ...(session ? { session: sessionOf(session) } : {}) }, now, opts.host) };
+    }
     const last = db.prepare("SELECT at, ended_at FROM inner_wakes ORDER BY at DESC, rowid DESC LIMIT 1").get() as { at: number; ended_at: number | null } | undefined;
     if (last && now - (last.ended_at ?? last.at) < c.restMinutes * MIN) return no("resting");
     if (capped) return no("daily_cap");
@@ -184,10 +221,20 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
 }
 
 type Pick = Omit<WakeOrder, "id" | "chats">;
-function record(db: Database.Database, w: Omit<WakeOrder, "id">, now: number): WakeOrder {
+const hostKey = (h: { id: string; run: string }) => `${h.id}/${h.run}`;
+const likeText = (s: string) => s.replace(/[!%_]/g, "!$&");
+function record(db: Database.Database, w: Omit<WakeOrder, "id">, now: number, host?: ClaimOptions["host"]): WakeOrder {
   const id = randomUUID();
-  db.prepare("INSERT INTO inner_wakes (id, kind, key, reason, urge, line, at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'started')").run(id, w.kind, w.key, w.reason, w.urge, w.line, now);
+  db.prepare("INSERT INTO inner_wakes (id, kind, key, reason, urge, line, at, status, host) VALUES (?, ?, ?, ?, ?, ?, ?, 'started', ?)").run(id, w.kind, w.key, w.reason, w.urge, w.line, now, host ? hostKey(host) : null);
   return { id, ...w };
+}
+/** Tries for one half-done thing, and the least time between them. After that it is up to the world what becomes of it. */
+const HALF_TRIES = 3, HALF_AGAIN = MIN;
+function halfDone(db: Database.Database, u: { id: string; what: string }, now: number): Omit<WakeOrder, "id"> | null {
+  const key = `world-half:${u.id}`, tries = db.prepare("SELECT COUNT(*) AS n, MAX(COALESCE(ended_at, at)) AS last FROM inner_wakes WHERE key = ?").get(key) as { n: number; last: number | null };
+  if (tries.n >= HALF_TRIES || (tries.last !== null && now - tries.last < HALF_AGAIN)) return null;
+  const what = oneLine(u.what, 300);
+  return { kind: "world", key, reason: `cut off: ${what}`, urge: 1, line: 0, chats: [], prompt: `You were cut off in the middle of something. ${what} It has waited exactly as you left it, so nothing has to be done twice. Do you want to carry on with it, or leave it?` };
 }
 /** Someone reached out (see inner-contact.ts). True when it is news to this agent. */
 export function recordContact(agentId: string, cfg: Partial<BrainConfig>, alert: ContactAlert, now = Date.now()): boolean {
@@ -271,7 +318,11 @@ export function readWakeReply(text: string): "acted" | "passed" {
   return m && !NOT.test(first.slice(0, m.index)) ? "passed" : "acted";
 }
 
-export interface FinishInput { ok: boolean; text?: string; error?: string; /** The host was stopped or restarted under the turn. Not a failure. */ interrupted?: boolean }
+export interface FinishInput {
+  ok: boolean; text?: string; error?: string; /** The host was stopped or restarted under the turn. Not a failure. */ interrupted?: boolean;
+  /** They did something in the world with this answer, so it counts even without a word. */ did?: boolean;
+  /** The turn was cut off with something half done in the world: ask them again soon. */ unfinished?: boolean;
+}
 export interface FinishResult { ok: boolean; error?: string; outcome?: WakeOutcome; paused: boolean; pausedReason?: string; /** See WakeClaim. */ out?: number }
 /** Report how a claimed wake went. Failures in a row trip the breaker; any good turn clears the count. */
 export function finishWake(agentId: string, cfg: Partial<BrainConfig>, wakeId: string, input: FinishInput, now = Date.now()): FinishResult {
@@ -280,14 +331,10 @@ export function finishWake(agentId: string, cfg: Partial<BrainConfig>, wakeId: s
     const w = db.prepare("SELECT status, kind, key FROM inner_wakes WHERE id = ?").get(wakeId) as { status: string; kind: WakeKind; key: string } | undefined;
     const p = pauseRow(db);
     if (!w || (w.status !== "started" && w.status !== "lost")) return { ok: false, error: w ? "that wake is already finished" : "no such wake", paused: p.paused_at !== null };
-    const outcome: WakeOutcome = input.ok ? readWakeReply(input.text ?? "") : input.interrupted ? "lost" : "failed";
+    const outcome: WakeOutcome = input.ok ? (input.did ? "acted" : readWakeReply(input.text ?? "")) : input.interrupted ? "lost" : "failed";
     const error = input.ok ? null : oneLine(input.error ?? "the turn failed", 200);
     db.prepare("UPDATE inner_wakes SET status = ?, ended_at = ?, error = ? WHERE id = ?").run(outcome, now, error, wakeId);
-    // Not dealt with: what they were woken for is due again.
-    const retry = now + (outcome === "lost" ? MIN : selfWakeConfig(cfg).restMinutes * MIN);
-    if (w.kind === "contact" && !input.ok) reopenContact(db, w.key, retry);
-    if (w.kind === "note" && !input.ok) giveBackNote(db, w.key.slice(5), retry);
-    if (w.kind === "together") finishTogether(db, agentId, cfg, { id: wakeId, key: w.key }, { ok: input.ok, text: input.text ?? "", quiet: outcome === "passed", retryAt: now + (outcome === "lost" ? 1 : 5) * MIN }, now);
+    giveBack(db, agentId, cfg, { id: wakeId, kind: w.kind, key: w.key }, { ok: input.ok, text: input.text ?? "", outcome, did: input.did === true, soon: input.unfinished === true }, now);
     const failures = input.ok ? 0 : outcome === "lost" ? p.failures : p.failures + 1;
     const trip = outcome === "failed" && p.paused_at === null && failures >= selfWakeConfig(cfg).maxFailures;
     const next: PauseRow = trip ? { paused_at: now, paused_reason: `${failures} turns in a row failed: ${error}`, failures } : { ...p, failures };
@@ -295,6 +342,14 @@ export function finishWake(agentId: string, cfg: Partial<BrainConfig>, wakeId: s
     const out = outCount(db);
     return { ok: true, outcome, ...(out ? { out } : {}), paused: next.paused_at !== null, ...(next.paused_reason ? { pausedReason: next.paused_reason } : {}) };
   }).immediate();
+}
+
+/** What a turn that ended means for what it was for. Not dealt with: due again. */
+function giveBack(db: Database.Database, agentId: string, cfg: Partial<BrainConfig>, w: { id: string; kind: WakeKind; key: string }, r: { ok: boolean; text: string; outcome: WakeOutcome; did?: boolean; soon?: boolean }, now: number): void {
+  const lost = r.outcome === "lost", retry = now + (lost ? MIN : selfWakeConfig(cfg).restMinutes * MIN);
+  if (w.kind === "contact" && !r.ok) reopenContact(db, w.key, retry);
+  if (w.kind === "note" && !r.ok) giveBackNote(db, w.key.slice(5), retry);
+  if (w.kind === "together") finishTogether(db, agentId, cfg, w, { ok: r.ok, text: r.text, quiet: r.outcome === "passed", did: r.did === true, retryAt: now + (lost || r.soon ? 1 : 5) * MIN }, now);
 }
 
 // ─── stop switch ─────────────────────────────────────────────────────────────
@@ -349,6 +404,17 @@ export function sentOut(agentId: string, cfg: Partial<BrainConfig>, ids: string[
 /** False when this agent can't be asked along, or the message makes no sense to it. */
 export const deliverIn = (agentId: string, cfg: Partial<BrainConfig>, msg: MeetIn, now = Date.now()): boolean => togetherOn(cfg, agentId) && deliverDb(getDb(agentId), msg, now);
 
+// ─── a body in a world ───────────────────────────────────────────────────────
+
+/** The moves this agent made up, most used first. */
+export const movesOf = (agentId: string, cfg: Partial<BrainConfig>): Move[] => (selfWakeOn(cfg, agentId) ? movesDb(getDb(agentId)) : []);
+/** Keep a move the world has tried. The same name again changes that move. */
+export function keepMove(agentId: string, cfg: Partial<BrainConfig>, m: { name: string; like: string; steps: MoveStep[] }, now = Date.now()): { ok: boolean; error?: string } {
+  return selfWakeOn(cfg, agentId) ? keepMoveDb(getDb(agentId), m, now) : { ok: false, error: SELF_WAKE_OFF };
+}
+/** They did it again. False when they have no move by that name. */
+export const usedMove = (agentId: string, cfg: Partial<BrainConfig>, name: string, now = Date.now()): boolean => selfWakeOn(cfg, agentId) && usedMoveDb(getDb(agentId), name, now);
+
 // ─── read side ───────────────────────────────────────────────────────────────
 
 export interface WakeStatus {
@@ -358,6 +424,8 @@ export interface WakeStatus {
   contacts: WaitingContact[];
   /** Plans and hangouts that are still open. */
   together: OpenPlan[];
+  /** Moves they made up. */
+  moves: Array<{ name: string; uses: number }>;
   /** Oldest first, the last ten. */
   recent: Array<{ at: number; key: string; reason: string; status: string; urge: number; line: number; error: string | null }>;
 }
@@ -370,6 +438,7 @@ export function wakeStatus(agentId: string, cfg: Partial<BrainConfig>, now = Dat
     waiting: openNotes(db).map((n) => ({ id: n.id, what: n.what, dueAt: n.due_at, on: n.on_event, every: n.every })),
     contacts: contactOn(cfg, agentId) ? waitingContacts(db) : [],
     together: togetherOn(cfg, agentId) ? openPlans(db, now) : [],
+    moves: movesDb(db).map((m) => ({ name: m.name, uses: m.uses })),
     recent: (db.prepare("SELECT * FROM inner_wakes ORDER BY at DESC, rowid DESC LIMIT 10").all() as WakeRow[]).reverse().map((w) => ({ at: w.at, key: w.key, reason: w.reason, status: w.status, urge: w.urge, line: w.line, error: w.error })),
   };
 }
@@ -380,21 +449,22 @@ export function formatWakeStatus(s: WakeStatus | null, now = Date.now()): string
   for (const w of s.recent.slice(-3)) L.push(`  woke ${durationWords(now - w.at)} ago for: ${w.reason} (${w.status})`);
   if (s.contacts.length) L.push(`  waiting: ${describeWaiting(s.contacts, contactConfig(undefined))}`);
   for (const p of s.together) L.push(`  ${p.state === "here" ? "you are there" : p.state === "asked" ? "asked along, not answered" : "plan"}, ${p.line} [${p.id.slice(0, 8)}]`);
+  if (s.moves.length) L.push(`  moves you made up: ${s.moves.map((m) => m.name).join(", ")}`);
   for (const n of s.waiting) L.push(`  wake me ${noteLine({ what: n.what, due_at: n.dueAt, on_event: n.on, every: n.every }, now)} [${n.id.slice(0, 8)}]`);
   return L;
 }
 
-/** The host's side as one call returning JSON: claim | finish | contact | signal | left_off | together_out | together_sent | together_in | stop | start | status. Used by the brain service (`brain_wake`). */
+/** The host's side as one call returning JSON: claim | finish | contact | signal | left_off | together_out | together_sent | together_in | moves | move_keep | move_used | stop | start | status. Used by the brain service (`brain_wake`). */
 export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, args: Record<string, unknown>, now = Date.now()): { text: string; isError?: boolean } {
   const ok = (v: unknown) => ({ text: JSON.stringify(v) });
   const err = (text: string) => ({ text, isError: true });
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : "");
   switch (args["action"]) {
-    case "claim": return ok(claimWake(agentId, cfg, now, { busyChats: Array.isArray(args["busy_chats"]) ? args["busy_chats"].map(String) : [] }));
+    case "claim": return ok(claimWake(agentId, cfg, now, { busyChats: Array.isArray(args["busy_chats"]) ? args["busy_chats"].map(String) : [], ...whereabouts(args["world"]), ...hostOf(args["host"]) }));
     case "contact": return ok({ recorded: recordContact(agentId, cfg, { kind: s("kind"), from: s("from"), chat: s("chat"), count: args["count"], ...(args["messages"] === undefined ? {} : { messages: args["messages"] }) } as ContactAlert, now) });
     case "finish": {
       if (typeof args["ok"] !== "boolean") return err("ok (true or false) is required");
-      const r = finishWake(agentId, cfg, s("wake_id"), { ok: args["ok"], text: s("text"), ...(s("error") ? { error: s("error") } : {}), interrupted: args["interrupted"] === true }, now);
+      const r = finishWake(agentId, cfg, s("wake_id"), { ok: args["ok"], text: s("text"), ...(s("error") ? { error: s("error") } : {}), interrupted: args["interrupted"] === true, did: args["did"] === true, unfinished: args["unfinished"] === true }, now);
       return r.ok ? ok(r) : err(r.error!);
     }
     case "signal": return ok({ matched: signalWake(agentId, cfg, s("event"), now) });
@@ -406,9 +476,24 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "together_out": return ok({ messages: takeOut(agentId, cfg) });
     case "together_sent": sentOut(agentId, cfg, Array.isArray(args["ids"]) ? args["ids"].map(String) : [], args["lost"] === true, now); return ok({ ok: true });
     case "together_in": return ok({ delivered: deliverIn(agentId, cfg, (args["message"] ?? null) as MeetIn, now) });
+    case "moves": return ok({ moves: movesOf(agentId, cfg) });
+    case "move_keep": return ok(keepMove(agentId, cfg, { name: s("name"), like: s("like"), steps: stepsOf(args["steps"]) }, now));
+    case "move_used": return ok({ known: usedMove(agentId, cfg, s("name"), now) });
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, stop, start or status");
+    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, stop, start or status");
   }
 }
+
+const thing = (v: unknown) => { const o = v as { id?: unknown; what?: unknown } | null | undefined; return o && typeof o === "object" && typeof o.id === "string" && o.id && typeof o.what === "string" && o.what ? { id: o.id.slice(0, 100), what: o.what.slice(0, 500) } : undefined; };
+/** Whereabouts from outside: only the fields it has, each one checked. */
+export function readWhereabouts(v: unknown): Whereabouts | undefined {
+  const o = v as Record<string, unknown> | null | undefined;
+  if (!o || typeof o !== "object" || typeof o["place"] !== "string") return undefined;
+  const unfinished = thing(o["unfinished"]), finished = thing(o["finished"]);
+  return { place: o["place"].slice(0, 100), moving: o["moving"] === true, places: Array.isArray(o["places"]) ? o["places"].filter((p): p is string => typeof p === "string").slice(0, 500) : [], ...(unfinished ? { unfinished } : {}), ...(finished ? { finished } : {}) };
+}
+const whereabouts = (v: unknown) => { const world = readWhereabouts(v); return world ? { world } : {}; };
+const hostOf = (v: unknown) => { const h = v as { id?: unknown; run?: unknown } | null | undefined; return h && typeof h === "object" && typeof h.id === "string" && h.id && typeof h.run === "string" && h.run ? { host: { id: h.id.slice(0, 200), run: h.run.slice(0, 100) } } : {}; };
+const stepsOf = (v: unknown): MoveStep[] => (Array.isArray(v) && JSON.stringify(v).length < 20_000 ? (v as MoveStep[]) : []);

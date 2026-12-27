@@ -286,6 +286,26 @@ An agent's wakes, chats and heartbeats are separate sessions, and what it did in
 - **Only where the host says that nobody but the agent and its owner can hear.** Without `private: true` nothing is given: a session name can't show who is listening. A name that says it is a group, channel or direct chat gets nothing even then.
 - On `xanima-server`: `brain_wake {action: "left_off"}`, with `read: true` to get the block.
 
+### A body in a world (schema v36)
+
+For a host whose agents have a body somewhere: a game, a simulation, a robot. The world owns the body and everything that takes time. The brain decides, and only learns where the body is and what became of what it started. Nothing here moves anyone.
+
+`claimWake(agentId, cfg, now, { world })` takes `{ place, moving, places, unfinished?, finished? }`.
+
+- **Going there:** a plan at one of `places` starts for each of them once they are there. At the time, whoever is somewhere else is told once (`together-go:`). Whoever stays, stays. A plan at a place that isn't in `places` works as before.
+- **Stepping away** from a hangout, to get something, is fine: what is said meanwhile waits. After ten minutes without a word they have left.
+- **Cut off:** `unfinished: { id, what }` is something they were doing when a turn was cut off, kept by the world as it was. It wakes them before anything else (`world-half:`), three times at most and never within a minute of the last. In a hangout it goes on in that conversation. `what` is a full sentence in the world's words, such as "You're pouring cocoa. It's 40% done."
+- **Come to its end:** `finished: { id, what }` gives them the next word once (`world-done:`).
+- **Killed hosts:** pass `host: { id, run }`, with a new `run` each start. Turns of an earlier run of the same `id` are over, and what they were for is due again.
+
+`finishWake` takes `did: true` when they did something in the world with that answer, and `unfinished: true` when a failed turn left something half done.
+
+**Moves they make up.** The host describes the body, `{ "left arm": { poses: ["up", "down"], turns: { lift: [-60, 180] } } }`. An agent describes a move in steps, `[{ "arms": "up", "for": 1.5 }]`. `checkMove(move, body)` returns the steps written out, or an error that says what the body can do. After the world has tried it, `keepMove` keeps it under its name, `movesOf` lists them and `usedMove` counts. A move holds body parts, ways to hold them and seconds, and nothing else. 200 moves each, 12 steps and 20 seconds a move.
+
+## Schema v36 (additive)
+
+One new table, `inner_moves`, and one new column, `inner_wakes.host`.
+
 ## Schema v35 (additive)
 
 Three new tables: `inner_meetups` (each agent's copy of a plan), `inner_meet_lines` (what was said to it and not read yet) and `inner_meet_out` (what waits to be carried to others).

@@ -337,14 +337,16 @@ export type {
 // inner life, self-waking (v32): wants that start a turn
 export {
   selfWakeConfig, selfWakeOn, claimWake, finishWake, readWakeReply, wakeLine, addWakeNote, changeWakeNote, cancelWakeNote, signalWake,
-  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, MAX_WAKE_NOTES, recordContact, contactOn, togetherOn, invite, answerInvite, leaveTogether, takeOut, sentOut, deliverIn,
+  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, MAX_WAKE_NOTES, recordContact, contactOn, togetherOn, invite, answerInvite, leaveTogether, takeOut, sentOut, deliverIn, movesOf, keepMove, usedMove, readWhereabouts,
 } from "./inner-wake.js";
 export { sameEvent, parseEvery } from "./inner-notes.js";
 export { saveLeftOff, ownWords, buildLeftOff, leftOffOn } from "./inner-leftoff.js";
 export type { LeftOffInput, LeftOffRead } from "./inner-leftoff.js";
 export { contactConfig, CONTACT_KINDS, CONTACT_FROM } from "./inner-contact.js";
 export type { ContactAlert, ContactConfig, ContactKind, ContactFrom, WaitingContact } from "./inner-contact.js";
-export type { SelfWakeConfig, ClaimOptions, WakeOrder, WakeClaim, WakeSkip, WakeKind, WakeOutcome, FinishInput, FinishResult, WakeStatus, WakeNoteInput, InviteInput, MeetIn, MeetOut, MeetResult, OpenPlan } from "./inner-wake.js";
+export { checkMove, describeBody, moveKey, MAX_MOVES } from "./inner-moves.js";
+export type { Body, BodyPart, Move, MoveStep, MoveInput, MoveCheck } from "./inner-moves.js";
+export type { WorldConfig, Whereabouts, SelfWakeConfig, ClaimOptions, WakeOrder, WakeClaim, WakeSkip, WakeKind, WakeOutcome, FinishInput, FinishResult, WakeStatus, WakeNoteInput, InviteInput, MeetIn, MeetOut, MeetResult, OpenPlan } from "./inner-wake.js";
 export type { Need, InnerEventKind, InnerLifeConfig, NeedState, Moodlet, Want, InnerSnapshot, InnerEventInput, WantInput, MoodRung, TraitResolution } from "./inner-life.js";
 export { buildStatusFooter } from "./context-assembly.js";
 export { parseBeliefArgs } from "./tools.js";

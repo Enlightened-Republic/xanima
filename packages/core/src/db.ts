@@ -395,7 +395,7 @@ function initSchema(db: Database.Database): void {
 }
 
 /** Current brain.db schema version (v19 = Xanima 0.1.0 belief metadata, v20 = 0.2.0 decisions + goals, v21 = 0.2.0 draft expiry / note acks / lesson merges). */
-export const SCHEMA_VERSION = 35;
+export const SCHEMA_VERSION = 36;
 
 /**
  * v19 — Xanima 0.1.0 belief metadata. Additive only (ADD COLUMN with constant
@@ -1148,6 +1148,26 @@ export function migrateV35(db: Database.Database): void {
   `);
 }
 
+/**
+ * v36: a body in a world. Moves an agent made up (inner-moves.ts), and which run of the host a
+ * wake belongs to, so a turn that died with its host is known to be over. Additive.
+ */
+export function migrateV36(db: Database.Database): void {
+  try { db.exec("ALTER TABLE inner_wakes ADD COLUMN host TEXT"); } catch { /* already there */ }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_moves (
+      id         TEXT PRIMARY KEY,
+      key        TEXT NOT NULL UNIQUE,
+      name       TEXT NOT NULL,
+      like_words TEXT NOT NULL DEFAULT '',
+      steps      TEXT NOT NULL,
+      made_at    INTEGER NOT NULL,
+      uses       INTEGER NOT NULL DEFAULT 0,
+      last_at    INTEGER
+    );
+  `);
+}
+
 function runMigrations(db: Database.Database): void {
   const TARGET = SCHEMA_VERSION;
   const row = db.prepare("SELECT version FROM schema_version LIMIT 1").get() as { version: number } | undefined;
@@ -1475,6 +1495,9 @@ function runMigrations(db: Database.Database): void {
   }
   if (current < 35) {
     migrateV35(db);
+  }
+  if (current < 36) {
+    migrateV36(db);
   }
 
   // Refresh FTS5 update triggers to include the WHEN clauses (code-2 F1.3). Old triggers

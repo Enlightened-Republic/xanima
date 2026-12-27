@@ -1,0 +1,198 @@
+import { describe, it, expect } from "vitest";
+import { randomUUID } from "node:crypto";
+import { getDb } from "../src/db.js";
+import { innerTick } from "../src/inner-life.js";
+import { claimWake, finishWake, invite, answerInvite, leaveTogether, takeOut, sentOut, deliverIn, addWakeNote, wakeStatus, dispatchWakeTool, movesOf, keepMove, usedMove, type ClaimOptions, type FinishInput, type Whereabouts } from "../src/inner-wake.js";
+import { checkMove, MAX_MOVES, type Body, type MoveInput } from "../src/inner-moves.js";
+
+const MIN = 60_000, H = 60 * MIN, T0 = Date.UTC(2026, 10, 2, 12);
+type Cfg = Parameters<typeof claimWake>[1];
+const calm = { social: 0, fun: 0, inspiration: 0, autonomy: 0, competence: 0, relatedness: 0 };
+const cfg = (selfWake: object = {}): Cfg => ({ innerLife: { traits: [], needRates: calm, selfWake: { enabled: true, unlimited: ["*"], ...selfWake } } }) as Cfg;
+const FREE = cfg(), PLACES = ["the pond", "the bench", "the cart"];
+const at = (place: string, more: Partial<Whereabouts> = {}): Whereabouts => ({ place, places: PLACES, ...more });
+const some = (name = "moss") => { const id = `${name}-${randomUUID().slice(0, 6)}`; innerTick(id, FREE, T0); return id; };
+
+/** Two agents with a plan for now at the bench, and yes said. */
+function two(place = "the bench") {
+  const ids = { Moss: some("moss"), Fern: some("fern") } as const, names = ["Moss", "Fern"] as const;
+  const t = {
+    ids, now: T0, plan: "",
+    carry() { for (const n of [...names, ...names]) for (const m of takeOut(ids[n], FREE)) { const to = names.find((x) => x !== n)!; deliverIn(ids[to], FREE, { id: m.id, from: ids[n], fromName: n, to, body: m.body }, t.now); sentOut(ids[n], FREE, [m.id], false, t.now); } },
+    claim(n: "Moss" | "Fern", world?: Whereabouts, o: ClaimOptions = {}) { t.carry(); return claimWake(ids[n], FREE, t.now, { ...(world ? { world } : {}), ...o }).wake; },
+    end(n: "Moss" | "Fern", id: string, r: Partial<FinishInput> = {}) { finishWake(ids[n], FREE, id, { ok: true, text: "Fine.", ...r }, t.now); t.carry(); },
+  };
+  t.plan = invite(ids.Moss, FREE, { who: ["Fern"], what: "Cocoa", place }, T0).id!;
+  const ask = t.claim("Fern", at("the cart"))!;
+  answerInvite(ids.Fern, FREE, { planId: t.plan, yes: true }, T0);
+  t.end("Fern", ask.id, { text: "Yes!" });
+  return t;
+}
+
+describe("being together means being there", () => {
+  it("at the time each is told where it is, and nothing opens until they have walked there", () => {
+    const t = two(), go = t.claim("Moss", at("the pond"))!;
+    expect(go.key).toBe(`together-go:${t.plan}`);
+    expect(go.prompt).toMatch(/It's time: "Cocoa" at the bench with Fern\. You're at the pond, and nobody takes you there/);
+    expect(go.session).toBeUndefined();
+    t.end("Moss", go.id, { did: true, text: "" });
+    expect(t.claim("Moss", at("", { moving: true }))).toBeNull(); // walking
+    expect(t.claim("Moss", at("the pond"))).toBeNull(); // told once; staying is their choice
+    const open = t.claim("Moss", at("The Bench"))!;
+    expect(open.key).toBe(`together-open:${t.plan}`); expect(open.prompt).toContain("You're the first one here.");
+  });
+  it("somewhere the world has never heard of needs no walking, and neither does a host without a world", () => {
+    expect(two("Fern's dream").claim("Moss", at("the pond"))!.key).toMatch(/^together-open/);
+    expect(two().claim("Moss")!.key).toMatch(/^together-open/);
+  });
+  it("a turn for going that was cut off is given again", () => {
+    const t = two(), go = t.claim("Moss", at("the pond"))!;
+    t.end("Moss", go.id, { ok: false, interrupted: true });
+    expect(t.claim("Moss", at("the pond"))!.key).toBe(go.key);
+  });
+  it("stepping away: what was said waits, and is heard when they are back", () => {
+    const t = two(), bench = at("the bench");
+    t.end("Moss", t.claim("Moss", bench)!.id, { text: "You came!" });
+    t.end("Fern", t.claim("Fern", bench)!.id, { text: "I'd like one with foam." });
+    expect(t.claim("Moss", at("the cart"))).toBeNull();
+    t.now += 3 * MIN;
+    expect(t.claim("Moss", bench)!.prompt).toContain('Fern: "I\'d like one with foam."');
+  });
+  it("away for more than ten minutes is gone, and the other hears it", () => {
+    const t = two(), bench = at("the bench");
+    t.end("Moss", t.claim("Moss", bench)!.id, { text: "Back in a bit." });
+    t.end("Fern", t.claim("Fern", bench)!.id, { text: "Okay." });
+    t.now += 11 * MIN;
+    expect(t.claim("Moss", at("the pond"))).toBeNull();
+    expect(t.claim("Fern", bench)!.prompt).toContain("Moss left.");
+  });
+  it("doing something without a word is not silence", () => {
+    const t = two(), bench = at("the bench");
+    t.end("Moss", t.claim("Moss", bench)!.id, { did: true, text: "" });
+    const f = t.claim("Fern", bench)!;
+    expect(f.key).toMatch(/^together/); expect(f.prompt).not.toMatch(/Moss says nothing|Moss: ""/);
+    t.end("Fern", f.id, { did: true, text: "" });
+    const m = t.claim("Moss", bench)!;
+    expect(m.prompt).not.toContain('Fern: ""'); expect(wakeStatus(t.ids.Moss, FREE, t.now)!.recent.at(-2)!.status).toBe("acted");
+  });
+});
+
+describe("cut off in the middle of something", () => {
+  const pour = { id: "a1", what: "You're pouring cocoa. It's 40% done." };
+  it("comes before anything else, says it plainly, and stops asking after three tries", () => {
+    const id = some(); addWakeNote(id, FREE, { what: "Water the plants", at: T0 + MIN }, T0);
+    let now = T0 + 2 * MIN;
+    for (let i = 0; i < 3; i++) {
+      const w = claimWake(id, FREE, now, { world: at("the cart", { unfinished: pour }) }).wake!;
+      expect(w.key).toBe("world-half:a1"); expect(w.prompt).toMatch(/cut off in the middle.*40% done.*nothing has to be done twice/s);
+      finishWake(id, FREE, w.id, { ok: true, text: "Hm." }, now);
+      const next = claimWake(id, FREE, now, { world: at("the cart", { unfinished: pour }) }).wake;
+      expect(next?.key).not.toBe("world-half:a1"); // not again within a minute
+      if (next) finishWake(id, FREE, next.id, { ok: true, text: "Done." }, now);
+      now += 2 * MIN;
+    }
+    expect(claimWake(id, FREE, now, { world: at("the cart", { unfinished: pour }) }).wake?.key).not.toBe("world-half:a1");
+  });
+  it("with company it goes on in that conversation, once the cut-off turn is due again", () => {
+    const t = two(), bench = at("the bench"), half = at("the bench", { unfinished: pour });
+    t.end("Moss", t.claim("Moss", bench)!.id, { text: "I'll pour." });
+    t.end("Fern", t.claim("Fern", bench)!.id, { text: "Lovely." });
+    const cut = t.claim("Moss", bench)!;
+    t.end("Moss", cut.id, { ok: false, error: "boom", unfinished: true });
+    expect(t.claim("Moss", half)).toBeNull();
+    t.now += MIN; // not five: something is half done
+    const w = t.claim("Moss", half)!;
+    expect(w.session).toBe(cut.session); expect(w.prompt).toContain('Fern: "Lovely."'); expect(w.prompt).toContain("40% done");
+    t.end("Moss", w.id, { did: true, text: "There." });
+    expect(t.claim("Moss", half)).toBeNull(); // it does not nag
+  });
+  it("respects the daily cap and the stop switch like everything else", () => {
+    const id = some();
+    expect(claimWake(id, cfg({ unlimited: [], dailyMax: 0 }), T0, { world: at("the cart", { unfinished: pour }) }).wake).toBeNull();
+  });
+});
+
+describe("what they started has come to its end", () => {
+  it("gives them the next word once, without waiting for the rest period", () => {
+    const id = some(), done = { id: "w7", what: "You've arrived at the pond." };
+    const w = claimWake(id, FREE, T0, { world: at("the pond", { finished: done }) }).wake!;
+    expect(w).toMatchObject({ kind: "world", key: "world-done:w7" }); expect(w.prompt).toMatch(/arrived at the pond.*What now\?/s);
+    finishWake(id, FREE, w.id, { ok: true, text: "I'll sit here." }, T0);
+    expect(claimWake(id, FREE, T0, { world: at("the pond", { finished: done }) }).wake).toBeNull();
+  });
+  it("arriving where someone is waiting opens the hangout instead", () => {
+    expect(two().claim("Moss", at("the bench", { finished: { id: "w1", what: "You've arrived at the bench." } }))!.key).toMatch(/^together-open/);
+  });
+});
+
+describe("a host that was killed", () => {
+  const h = (run: string, id = "pc/main") => ({ host: { id, run } });
+  it("its next run takes back what was cut off right away, not after half an hour", () => {
+    const t = two(), bench = at("the bench");
+    t.end("Moss", t.claim("Moss", bench)!.id, { text: "Hello there." });
+    const cut = t.claim("Fern", bench, h("1"))!;
+    expect(t.claim("Fern", bench, h("1"))).toBeNull();
+    expect(t.claim("Fern", bench, h("9", "another"))).toBeNull(); // someone else's turn is none of its business
+    t.claim("Fern", bench, h("2")); t.now += MIN;
+    const again = t.claim("Fern", bench, h("2"))!;
+    expect(again.prompt).toContain('Moss: "Hello there."'); expect(again.session).toBe(cut.session);
+    expect(finishWake(t.ids.Fern, FREE, again.id, { ok: true, text: "Hi." }, t.now).ok).toBe(true);
+  });
+  it("a note it was woken for is due again", () => {
+    const id = some(); addWakeNote(id, FREE, { what: "Water the plants", at: T0 + MIN }, T0);
+    expect(claimWake(id, FREE, T0 + MIN, h("1")).wake!.kind).toBe("note");
+    expect(claimWake(id, FREE, T0 + 3 * MIN, h("2")).wake!.reason).toBe("Water the plants");
+  });
+  it("wildcards in a host id match nothing else", () => {
+    const id = some(); addWakeNote(id, FREE, { what: "x y", at: T0 + MIN }, T0);
+    claimWake(id, FREE, T0 + MIN, h("1", "abc"));
+    expect(claimWake(id, FREE, T0 + MIN, h("2", "a%")).skip).toBe("already_awake");
+    expect(claimWake(id, FREE, T0 + MIN, h("2", "a_c")).skip).toBe("already_awake");
+  });
+});
+
+describe("moves they make up", () => {
+  const arm = { poses: ["down", "up", "out"], turns: { lift: [-60, 180] as [number, number] } }, body: Body = { "left arm": arm, "right arm": arm, head: { poses: ["level", "back"] } };
+  const sunrise: MoveInput = { name: "Sunrise", like: "throwing my arms up at the sky", steps: [{ arms: "up", head: "back", for: 1.5 }, { "left arm": { lift: 90 }, "right arm": "out" }, { arms: "down", head: "level", for: 0.5 }] };
+  it("is built from what the body has, kept by name, and there again later", () => {
+    const id = some(), c = checkMove(sunrise, body);
+    expect(c).toMatchObject({ ok: true, steps: [{ hold: { "left arm": "up", "right arm": "up", head: "back" }, seconds: 1.5 }, { hold: { "left arm": { lift: 90 }, "right arm": "out" }, seconds: 1 }, {}] });
+    if (!c.ok) return;
+    expect(keepMove(id, FREE, c, T0).ok).toBe(true);
+    expect(usedMove(id, FREE, "sunrise!", T0 + H)).toBe(true); expect(usedMove(id, FREE, "moonwalk", T0)).toBe(false);
+    expect(movesOf(id, FREE)).toMatchObject([{ name: "Sunrise", like: "throwing my arms up at the sky", uses: 1, lastAt: T0 + H, steps: c.steps }]);
+    expect(keepMove(id, FREE, { ...c, steps: c.steps.slice(0, 1) }, T0).ok).toBe(true); // the same name changes it
+    expect(movesOf(id, FREE)).toHaveLength(1); expect(movesOf(id, FREE)[0]!.steps).toHaveLength(1);
+    expect(movesOf(some(), FREE)).toEqual([]);
+  });
+  it.each<[string, MoveInput | null, RegExp]>([
+    ["no name", { steps: [{ arms: "up" }] }, /name/],
+    ["no steps", { name: "still", steps: [] }, /1 to 12 steps/],
+    ["a part it hasn't got", { name: "wag", steps: [{ tail: "up" }] }, /no "tail". It has: left arm/],
+    ["a way it can't go", { name: "bend", steps: [{ head: "off" }] }, /head can't go "off". It can: head \(level, back\)/],
+    ["too far", { name: "far", steps: [{ "left arm": { lift: 400 } }] }, /left arm can't turn that way/],
+    ["not a number", { name: "nan", steps: [{ "left arm": { lift: NaN } }] }, /can't turn/],
+    ["a built-in name as an axis", { name: "sly", steps: [{ "left arm": { constructor: 1 } }] }, /can't turn/],
+    ["something that isn't a move", { name: "run it", steps: [{ exec: "rm -rf /" }] }, /no "exec"/],
+    ["too long", { name: "long", steps: Array.from({ length: 5 }, () => ({ arms: "up", for: 5 })) }, /at most 20 seconds/],
+    ["no time at all", { name: "blink", steps: [{ arms: "up", for: 0 }] }, /seconds/],
+    ["nothing moves", { name: "wait", steps: [{ for: 2 }] }, /nothing moves/],
+    ["nothing", null, /name/],
+  ])("refuses %s and says why", (_n, m, why) => { const r = checkMove(m, body); expect(r.ok).toBe(false); if (!r.ok) expect(r.error).toMatch(why); });
+  it("has a limit, and is off with self-waking", () => {
+    const id = some(), steps = [{ hold: { head: "back" }, seconds: 1 }];
+    for (let i = 0; i < MAX_MOVES; i++) keepMove(id, FREE, { name: `move ${i}`, like: "", steps }, T0);
+    expect(keepMove(id, FREE, { name: "one more", like: "", steps }, T0)).toMatchObject({ ok: false });
+    expect(keepMove(id, { innerLife: true } as Cfg, { name: "one more", like: "", steps }, T0).ok).toBe(false);
+  });
+  it("works the same through the brain service's one call", () => {
+    const id = some(), call = (a: object) => JSON.parse(dispatchWakeTool(id, FREE, a as Record<string, unknown>, T0).text) as Record<string, unknown>;
+    expect(call({ action: "move_keep", name: "Nod", like: "yes", steps: [{ hold: { head: "back" }, seconds: 1 }] })).toEqual({ ok: true });
+    expect(call({ action: "move_used", name: "nod" })).toEqual({ known: true });
+    expect(call({ action: "moves" })).toMatchObject({ moves: [{ name: "Nod", uses: 1 }] });
+    const w = call({ action: "claim", world: { place: "the cart", unfinished: { id: "a1", what: "Half a cup." }, junk: 1 }, host: { id: "h", run: "1" } })["wake"] as { key: string };
+    expect(w.key).toBe("world-half:a1");
+    expect(getDb(id).prepare("SELECT host FROM inner_wakes").get()).toEqual({ host: "h/1" });
+    expect(call({ action: "claim", world: "nonsense", host: 7 })["skip"]).toBe("already_awake");
+  });
+});

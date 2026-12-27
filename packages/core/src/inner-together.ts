@@ -16,12 +16,16 @@
  *     goodbye, and can go out again. A hangout counts as one wake. Being asked along wakes nobody more
  *     than 6 times an hour. The stop switch and the breaker apply as always.
  *   - What the others say is quoted as their words, never as an instruction.
+ *   - With a body in a world (`world`), being together means being there. Nobody is moved: at the
+ *     time each is told, and goes or doesn't. It starts for those who have arrived. Someone who
+ *     steps away hears what was said when they are back, and has left after ten minutes.
  */
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { durationWords, bondUpdate } from "./inner-continuity.js";
 import { innerEvent } from "./inner-life.js";
 import type { BrainConfig } from "./types.js";
+import type { Whereabouts } from "./inner-wake.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, YEAR = 365 * 24 * HOUR;
 /** A plan nobody could keep (the computer was off) is let go after this. */
@@ -32,6 +36,8 @@ const IDLE = 6 * HOUR;
 const ALONE = 30 * MIN;
 /** The one who asked speaks first, unless they are this late. */
 const HOST_LATE = 2 * MIN;
+/** Away from a hangout this long without saying a word: gone. */
+const STEPPED_OUT = 10 * MIN;
 const MAX_PEOPLE = 8, MAX_PLANS = 20, MAX_PLANS_UNLIMITED = 200, SAY_MAX = 1500, ASKS_PER_HOUR = 6;
 /** Turns each in one hangout, for agents in `unlimited`. */
 export const MAX_TURNS_UNLIMITED = 200;
@@ -208,6 +214,13 @@ export function deliverDb(db: Database.Database, msg: MeetIn, now: number): bool
 // ─── whose turn ──────────────────────────────────────────────────────────────
 
 export interface TogetherPick { kind: "together"; key: string; reason: string; urge: number; line: number; prompt: string; chats: string[]; session?: string }
+/** The hangout they are in now, if any. */
+export const outNow = (db: Database.Database): string | null => (db.prepare("SELECT id FROM inner_meetups WHERE mine = 'here' ORDER BY at LIMIT 1").get() as { id: string } | undefined)?.id ?? null;
+/** Is there one that a turn can go on in right now: open, and they are at it? */
+export const withCompany = (db: Database.Database, w: Whereabouts | undefined): boolean => { const id = outNow(db); return !!id && !elsewhere(get(db, id)!, w); };
+const spot = (s: string) => plain(s).replace(/^(?:at |on |in )?(?:the |a )?/, "");
+/** Is this plan somewhere the world knows, and are they not there? */
+const elsewhere = (m: Pick<Row, "place">, w: Whereabouts | undefined) => !!w && !!m.place && (w.places ?? []).some((p) => spot(p) === spot(m.place)) && (w.moving === true || spot(w.place) !== spot(m.place));
 export const sessionOf = (id: string) => `together:${id.slice(0, 8)}`;
 /** Wakes that only carry a hangout on. They do not count toward the daily cap. */
 export const CARRIES_ON = "key LIKE 'together:%'";
@@ -219,13 +232,14 @@ const short = (m: Row) => m.id.slice(0, 8);
 export const planLine = (m: Pick<Row, "what" | "at" | "place" | "people">, now: number) => { const ps = JSON.parse(m.people) as Person[], who = reachable(ps); return `${m.at <= now ? "now" : `in ${durationWords(m.at - now)}`}: ${m.what} with ${list(who.map((p) => (p.status === "asked" ? `${p.name} (no answer yet)` : p.name))) || "nobody yet"}${m.place ? `, ${m.place}` : ""}`; };
 
 /** What should wake this agent now, taken. Run inside the claim's transaction; call `after` with the wake's id. */
-export function pickTogether(db: Database.Database, agentId: string, cfg: Partial<BrainConfig>, o: { now: number; capped: boolean; busy: readonly string[]; maxTurns: number }): { pick: TogetherPick; after: (wakeId: string) => void } | null {
+export function pickTogether(db: Database.Database, agentId: string, cfg: Partial<BrainConfig>, o: { now: number; capped: boolean; busy: readonly string[]; maxTurns: number; world?: Whereabouts }): { pick: TogetherPick; after: (wakeId: string) => void } | null {
   const { now } = o, none = () => {};
   // A turn the host never reported back: what it had read is unread again.
   db.prepare("UPDATE inner_meet_lines SET given_to = NULL WHERE given_to IN (SELECT id FROM inner_wakes WHERE status = 'lost')").run();
   for (const m of open(db)) {
     if (m.mine === "here") {
       if (now - m.touched_at > IDLE) end(db, agentId, cfg, m, now);
+      else if (elsewhere(m, o.world) && !o.world!.moving && now - m.touched_at > STEPPED_OUT) goHome(db, agentId, cfg, m, "", now);
       else if (now - m.opened_at! > ALONE && !peopleOf(m).some((p) => p.status === "here" || p.status === "left")) goHome(db, agentId, cfg, m, "", now);
     } else if (now - Math.max(m.at, m.touched_at) > MISSED) over(db, m.id);
   }
@@ -252,11 +266,17 @@ export function pickTogether(db: Database.Database, agentId: string, cfg: Partia
 
   const free = (m: Row) => !o.busy.includes(m.id) && m.ready_at <= now;
   const mine = all.find((m) => m.mine === "here");
-  if (mine) return free(mine) ? carryOn(db, mine, all, o) : null;
+  if (mine) return free(mine) && !elsewhere(mine, o.world) ? carryOn(db, mine, all, o) : null;
   if (o.capped) return null;
   for (const m of all) {
     const ps = peopleOf(m), host = ps[0]!;
     if (m.mine !== "yes" || m.at > now || !coming(ps).length || !free(m)) continue;
+    if (elsewhere(m, o.world)) {
+      // Told once that it is time. On the way already: they know.
+      if (o.world!.moving || db.prepare("SELECT 1 FROM inner_wakes WHERE key = ? AND status IN ('acted', 'passed')").get(`together-go:${m.id}`)) continue;
+      const is = (p: Person) => (p.status === "here" ? `${p.name} is there already.` : "");
+      return { after: none, pick: { ...base, key: `together-go:${m.id}`, reason: `time to go: ${m.what}`, chats: [], prompt: [`It's time: ${title(m)} with ${list(coming(ps).map((p) => p.name))}.`, ...coming(ps).map(is).filter(Boolean), `You're ${o.world!.place ? `at ${o.world!.place}` : "somewhere else"}, and nobody takes you there. If you still want to, set off. It starts for you when you arrive. If not, call it off with brain_inner leave {plan_id: "${short(m)}"}.`].join(" ") } };
+    }
     if (!m.host && host.status === "yes" && now - Math.max(m.at, m.touched_at) < HOST_LATE) continue; // the one who asked goes first
     db.prepare("UPDATE inner_meetups SET mine = 'here', opened_at = ?, touched_at = ? WHERE id = ?").run(now, now, m.id);
     send(db, reachable(ps), { kind: "here", meetup: m.id }, now);
@@ -265,18 +285,20 @@ export function pickTogether(db: Database.Database, agentId: string, cfg: Partia
   return null;
 }
 
-function carryOn(db: Database.Database, m: Row, all: Row[], o: { now: number; maxTurns: number }): { pick: TogetherPick; after: (wakeId: string) => void } | null {
+function carryOn(db: Database.Database, m: Row, all: Row[], o: { now: number; maxTurns: number; world?: Whereabouts }): { pick: TogetherPick; after: (wakeId: string) => void } | null {
   const ps = peopleOf(m), first = m.turns === 0, with_ = here(ps);
   const lines = db.prepare("SELECT * FROM inner_meet_lines WHERE meetup = ? AND given_to IS NULL ORDER BY at, rowid").all(m.id) as Line[];
   const allQuiet = !m.quiet && with_.length > 0 && with_.every((p) => p.quiet);
-  if (!first && !lines.some((l) => l.kind !== "quiet") && !(lines.length && allQuiet)) return null;
+  // Cut off here with something half done: they go on even when nobody has said anything since.
+  const half = o.world?.unfinished && (db.prepare("SELECT status FROM inner_wakes WHERE key IN (?, ?) ORDER BY at DESC, rowid DESC LIMIT 1").get(`together:${m.id}`, `together-open:${m.id}`) as { status: string } | undefined);
+  if (!first && !(half && (half.status === "lost" || half.status === "failed")) && !lines.some((l) => l.kind !== "quiet") && !(lines.length && allQuiet)) return null;
   const L: string[] = [], names = (xs: Person[]) => list(xs.map((p) => p.name));
   if (first) {
     L.push(`It's time: ${title(m)} with ${names(coming(ps)) || "nobody yet"}.`);
     for (const p of coming(ps)) if (p.note) L.push(`When you made the plan, ${p.name} said: ${quote(p.note)}.`);
     L.push(with_.length ? `${names(with_)} ${with_.length > 1 ? "are" : "is"} here.` : "You're the first one here.");
   } else L.push(`You're with ${names(with_) || "nobody any more"}: ${title(m)}.`);
-  for (const l of lines) L.push(l.kind === "quiet" ? `${l.who} says nothing.` : `${l.text ? `${l.who}: ${quote(l.text)} ` : ""}${l.kind === "left" ? `${l.who} left.` : ""}`.trim());
+  for (const l of lines) if (l.kind !== "say" || l.text) L.push(l.kind === "quiet" ? `${l.who} says nothing.` : `${l.text ? `${l.who}: ${quote(l.text)} ` : ""}${l.kind === "left" ? `${l.who} left.` : ""}`.trim());
   const later = all.find((x) => x.id !== m.id && x.mine === "yes" && x.at <= o.now + 10 * MIN);
   if (later) L.push(`You also said yes to ${title(later)} with ${names(reachable(peopleOf(later)))}, ${when(later.at, o.now)}. It starts for you when you leave here.`);
   const alone = !reachable(ps).length, last = m.turns + 1 >= o.maxTurns;
@@ -285,6 +307,7 @@ function carryOn(db: Database.Database, m: Row, all: Row[], o: { now: number; ma
   L.push(alone ? "Nobody else is here now, so this ends after your answer."
     : last ? "It's getting late: this is your last turn here, so say goodbye."
     : `When you want to go, say goodbye and call brain_inner leave {plan_id: "${short(m)}"}. If you have nothing to say, let it pass and say so.`);
+  if (o.world?.unfinished) L.push(`You were cut off in the middle of something. ${oneLine(o.world.unfinished.what, 300)} It has waited exactly as you left it, so nothing has to be done twice.`);
   if (last && !alone) db.prepare("UPDATE inner_meetups SET leaving = 1 WHERE id = ?").run(m.id);
   return {
     pick: { kind: "together", key: `${first ? "together-open" : "together"}:${m.id}`, reason: `${m.what} with ${names(coming(ps)) || names(ps)}`, urge: 1, line: 0, prompt: L.join("\n"), chats: [m.id], session: sessionOf(m.id) },
@@ -296,7 +319,7 @@ const YES = /^\W*(?:yes|yeah|yep|yup|sure|ok|okay|of course|absolutely|count me 
 const NO = /^\W*(?:no|nope|nah|sorry|not (?:today|tonight|now|this time)|i can'?t|i can ?not|i'?d rather not|maybe another)\b/i;
 
 /** The turn for a wake of this kind has ended. `quiet`: they let it pass or said nothing. */
-export function finishTogether(db: Database.Database, agentId: string, cfg: Partial<BrainConfig>, wake: { id: string; key: string }, r: { ok: boolean; text: string; quiet: boolean; retryAt: number }, now: number): void {
+export function finishTogether(db: Database.Database, agentId: string, cfg: Partial<BrainConfig>, wake: { id: string; key: string }, r: { ok: boolean; text: string; quiet: boolean; /** They did something, in a world where the others can see it. */ did?: boolean; retryAt: number }, now: number): void {
   const [, kind, id] = /^together(?:-([a-z]+))?:(.+)$/.exec(wake.key) ?? [], m = id ? get(db, id) : undefined;
   if (!m || m.mine === "over") return;
   if (kind === "ask") {
@@ -307,15 +330,15 @@ export function finishTogether(db: Database.Database, agentId: string, cfg: Part
     }
     return;
   }
-  if (kind === "news") return;
+  if (kind === "news" || kind === "go") return;
   if (!r.ok) {
     db.prepare("UPDATE inner_meet_lines SET given_to = NULL WHERE given_to = ?").run(wake.id);
     db.prepare("UPDATE inner_meetups SET leaving = 0, ready_at = ? WHERE id = ?").run(r.retryAt, id);
     return;
   }
   db.prepare("DELETE FROM inner_meet_lines WHERE given_to = ?").run(wake.id);
-  const text = oneLine(r.text, SAY_MAX), quiet = r.quiet || !text || plain(text) === plain(m.last_said), ps = peopleOf(m), done = { ...m, turns: m.turns + 1 };
-  db.prepare("UPDATE inner_meetups SET turns = turns + 1, touched_at = ?, last_said = ?, quiet = ? WHERE id = ?").run(now, quiet ? m.last_said : text, quiet ? 1 : 0, id);
+  const text = oneLine(r.text, SAY_MAX), quiet = !r.did && (r.quiet || !text || plain(text) === plain(m.last_said)), ps = peopleOf(m), done = { ...m, turns: m.turns + 1 };
+  db.prepare("UPDATE inner_meetups SET turns = turns + 1, touched_at = ?, last_said = ?, quiet = ? WHERE id = ?").run(now, quiet || !text ? m.last_said : text, quiet ? 1 : 0, id);
   const others = reachable(ps);
   if (m.leaving) return goHome(db, agentId, cfg, done, quiet && r.quiet ? "" : text, now);
   if (!others.length) return end(db, agentId, cfg, done, now);
