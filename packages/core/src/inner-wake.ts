@@ -478,7 +478,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
       if (args["read"] === true) {
         const how = { session, fresh: args["fresh"] === true, private: args["private"] === true };
         // First: it goes by when they were last up, and the block itself is what counts as being up.
-        const known = buildEveryday(agentId, cfg, { ...how, text: s("about"), ...whereabouts(args["world"]) }, now), left = buildLeftOff(agentId, cfg, how, now);
+        const known = buildEveryday(agentId, cfg, { ...how, text: s("about"), ...whereabouts(args["world"]), news: readSenses({ news: args["news"] })?.news ?? [] }, now), left = buildLeftOff(agentId, cfg, how, now);
         return ok({ text: [known, left].filter(Boolean).join("\n\n") });
       }
       return ok({ saved: saveLeftOff(agentId, cfg, { session, text: s("text"), done: args["done"] === true }, now) });
