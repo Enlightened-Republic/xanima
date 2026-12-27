@@ -42,6 +42,7 @@ import { getDb } from "./db.js";
 import { identityFields } from "./identity.js";
 import { everydayOn, innerWords } from "./inner-everyday.js";
 import type { BrainConfig } from "./types.js";
+import { talksInTurns } from "./inner-talk.js";
 import { continuityTurn, continuitySleep, type WantResurfaceConfig, type AwayConfig, type WeatherConfig, type BondsConfig } from "./inner-continuity.js";
 import type { SelfWakeConfig } from "./inner-wake.js";
 
@@ -583,6 +584,8 @@ function tickDb(db: Database.Database, cfg: Partial<BrainConfig>, now: number, a
   } catch { /* ok */ }
   // 2d. the owner talking with the agent in a live session (meta.owner, or config fallbacks); capped per rolling hour
   try { ownerChatDb(db, cfg, mods, from, now); } catch { /* ok */ }
+  // 2e. who they talked with, and the last words of it (inner-talk.ts)
+  try { talksInTurns(db, cfg, from, now); } catch { /* ok */ }
   // 3. decision outcomes since the last tick are reward prediction errors
   try {
     const rows = db.prepare("SELECT chosen, predicted_confidence AS p, outcome_status AS st FROM decisions WHERE outcome_at > ? AND outcome_at <= ? AND outcome_status IS NOT NULL").all(from, now) as Array<{ chosen: string; p: number | null; st: string }>;

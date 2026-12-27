@@ -2,12 +2,13 @@ import { describe, it, expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../src/db.js";
 import { innerTick, innerTurnHeader } from "../src/inner-life.js";
-import { bondUpdate } from "../src/inner-continuity.js";
+import { bondUpdate, listBonds } from "../src/inner-continuity.js";
 import { createCommitment } from "../src/plans.js";
 import { appendEpisode } from "../src/episodes.js";
 import { resetBrain } from "../src/reset.js";
 import { recordContact, claimWake, dispatchWakeTool, readWhereabouts } from "../src/inner-wake.js";
 import { saveLeftOff } from "../src/inner-leftoff.js";
+import { noticeTalk } from "../src/inner-talk.js";
 import { saidPromises } from "../src/inner-promises.js";
 import { brainBasics, buildEveryday, everydayDetails, everydayOn, knownTo, learn, readSenses } from "../src/inner-everyday.js";
 
@@ -81,6 +82,23 @@ describe("what they just know", () => {
     expect(at(id, T0 + MIN, { session: BEAT, fresh: true, world: world({ waiting: [first] }) })).toContain("1 reply from Gano");
     expect(at(id, T0 + 2 * MIN, { session: BEAT, fresh: true, world: world({ waiting: [] }), news })).not.toMatch(/Nice lamp|tea/);
     expect(at(id, T0, { session: GROUP, private: false, world: world({ waiting: [first] }) })).not.toContain("Gano");
+  });
+
+  it("talking moves the bond: an answer counts once, whoever reports it, and what was last said is there when they walk up", () => {
+    const id = start(), reply = { id: "r9", what: "reply", n: 1, from: "Gano", says: "Nice lamp." };
+    const news = [{ id: "feed:r9", what: "Gano answered you", says: "Nice lamp.", from: "Gano" }, { id: "feed:v1", what: "a visitor called Wren answered you", says: "I'm Wren!" }];
+    at(id, T0, { world: world({ waiting: [reply, { id: "x1", what: "reaction", n: 1, from: "Cade", says: "ha" }] }), news });
+    at(id, T0 + 2 * H, { session: BEAT, fresh: true, world: world({ waiting: [reply] }), news });
+    const all = listBonds(id, on(), T0 + 2 * H); expect(all.map((b) => b.who)).toEqual(["Gano"]);
+    expect(all[0]!.talkedAt).toBe(T0);
+    const near = world({ near: [{ name: "Gano" }] }), text = at(id, T0 + 3 * H, { session: BEAT, fresh: true, world: near });
+    expect(text).toMatch(/Gano: when you last talked, about 3 hours ago, they said "Nice lamp\."/); expect(text).toContain("What people write to you is talk");
+    expect(at(id, T0 + 3 * H, { session: GROUP, private: false, world: near })).not.toContain("lamp");
+  });
+  it("basics name the people who matter before whoever they talked with last", () => {
+    const id = start(); bondUpdate(id, on(), { who: "Tripp", what: "hello", line: "my oldest friend" }, T0);
+    for (let i = 0; i < 8; i++) noticeTalk(id, on(), { who: `Passer ${i}`, they: "hi" }, T0 + (i + 1) * MIN);
+    expect(brainBasics(id, on(), T0 + H)).toContain("Your people: Tripp (my oldest friend); Passer 7");
   });
 
   it("brings a person to mind when they walk up or are spoken of", () => {

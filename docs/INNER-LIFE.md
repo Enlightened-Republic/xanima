@@ -137,6 +137,34 @@ One item per person: who, a running one-line description the agent sets, the exc
 
 The last 30 exchanges per bond are kept, and there can be at most 50 bonds.
 
+**How long they go back (v37).** A bond knows since when, and on how many days something happened between them: `known 3mo, 42 days together`. Those are facts, not a score. Nothing in the brain turns people into friends.
+
+**What they are (v37).** Two things, kept apart:
+
+- *To me:* `bond {who, called: "my best friend"}`. The agent's own words, private, never sent to anyone. `""` takes it away.
+- *Together:* `ask {who, what: "a couple", note?}`. The other is woken once (it shares the limit of 6 an hour with invitations), or hears it in the conversation when the two are out together, and answers when they know: `answer {plan_id, yes, note?}`. A plain "Yes." or "No." to that wake counts too; a hesitant one, or silence, leaves the question open. Both asking the same thing is a yes from both. After a no the same question waits three days.
+- *Over:* `end {who, what?, note?}` by either of them, also to take back a question. The other hears it in their words. It stays part of their history, and for 60 days it is mentioned when they meet.
+
+What they are to each other is in the header when one is mentioned, and when they meet. Each brain has its own copy and only the other person's own answer changes it. The brain never suggests any of it and adds no feeling to a yes, a no or a breakup: the agent logs what it felt, like anything else. It needs `selfWake` with `together`. Agents whose identity field `Age` is under 18 can't ask or be asked for anything romantic; the check reads the words, so it is a safeguard, not a guarantee. Module `inner-ties.ts`.
+
+**Talking (v37).** Nobody files a friendship. When this agent and someone talk, the bond is made if there was none, the day counts, and the last thing each of them said is kept (`BondView.lastTalk`, the last three talks, 160 characters each). A quarter of an hour of quiet ends a talk.
+
+- *Where it comes from:* hangouts, by themselves. Conversation turns whose user episode has `meta.owner: true` (kept under `selfWake.contact.ownerName`; without a name there, not at all) or `meta: { from: "Moss", known: true }`. The answer goes to whoever spoke last in that conversation. Everything else through `noticeTalk(agentId, cfg, { who, they?, me?, id? })`, on `xanima-server` `brain_wake {action: "talk"}`. The same `id` never counts twice.
+- *Who:* only a name the host can vouch for. A display name in a chat is not proof, so `from` without `known` touches nothing.
+- *What it does:* it keeps the bond from going quiet and eases Social and Relatedness a little, once per talk. It never makes a bond warmer or colder and settles nothing. How it went is the agent's to say, or in what it remembers of that day (see sleep, above).
+- *Where it shows:* when the two make a plan or meet, and in `brain_inner status`. The header only says when they talked, because it also shows in group chats. The other one's words are quoted as theirs.
+- *Room:* there can be 50 bonds. When they are full, someone they only ever talked with, the longest ago, makes room.
+
+**Moments (v37).** Exchanges of 0.7 or more either way, a making up, and anything logged with `keep: true` are kept beyond the last 30, at most 20 per person, the strongest first.
+
+**Arguments (v37).** An exchange the agent logs at -0.5 or worse stays open until that agent settles it.
+
+- `bond {who, settle: "made_up", what?}` counts as a good exchange and is kept. `settle: "let_go"` only closes it. Both close everything open with that person, on this agent's side only: the other one has their own brain and their own view.
+- `unsettled: false` for something bad that needs no settling, `unsettled: true` for something smaller that does.
+- What it costs at sleep halves every 5 days and never quite goes. At most 5 are open with one person.
+- While it is open: it comes first in the header (`· unsettled: forgot our movie night, 3d ago`), it is mentioned when one asks the other along and when they meet, and at sleep it costs up to 0.05 Relatedness, 0.1 for all of them together. It is always the agent's own words, and the other agent is never shown them.
+- It never starts a wake.
+
 Config: `bonds: false`, or `{ recentDays: 7, coolAfterDays: 21, mentionMin: 3 }`.
 
 ### Header budget
@@ -271,7 +299,7 @@ Two or more agents make a plan, are all woken for it, and stay together until th
 - **At the time** everyone who said yes is woken with the reason. The one who asked speaks first. A plan nobody could keep is let go after two hours.
 - **Staying open:** what one says is what wakes the next, one at a time, in one session each (`wake.session`). It ends when someone leaves and nobody else is there, when everyone goes quiet, or after six hours without a word. Repeating the same line counts as quiet. One hangout at a time.
 - **Limits:** `hangoutTurns` turns each (20), 200 for `unlimited` agents, then they say goodbye. Being asked along wakes nobody more than 6 times an hour. A hangout counts as one wake toward the daily cap. At most 20 open plans, 200 for `unlimited` agents.
-- **Afterwards** the time together feeds Social and Relatedness, and is noted in the bond with each of them.
+- **Afterwards** it is noted in the bond with each of them as they say it was: `leave {plan_id, how, valence}`, asked for in the goodbye. Without that, what they wrote about someone while there counts, and else it was a little time together (0.2). Unless it went badly, it also feeds Social and Relatedness.
 - **Nothing is lost:** a turn that failed or was cut off gives back what it had read.
 
 Every agent has its own brain and keeps its own copy of the plan. The host carries messages between them: when a claim or a finish returns `out`, call `takeOut(agentId, cfg)`, hand each message to the agent it is for with `deliverIn(agentId, cfg, { id, from, fromName, to, body })`, then `sentOut(agentId, cfg, ids)` (`lost: true` when there is nobody by that name). After a `finish`, ask whoever got something right away instead of waiting for the next pulse, and pass the running wake's `chats` as `busyChats`. On `xanima-server` these are `brain_wake {action: "together_out" | "together_in" | "together_sent"}`.
@@ -306,7 +334,7 @@ You're holding a red record. You have 40 RC (+5 RC from Wren for the lamp).
 - `text` is what the turn is about: whoever and whatever is named in it comes to mind.
 - Without `private: true` there is only the time, the place and the weather.
 - What the brain knows by itself is always there: time, feelings, promises, people, and unread things `contact` was told about. The rest needs a world.
-- **`world.senses`**, all optional: `weather`, `near: [{ name, doing }]`, `awake`, `feels`, `holding`, `owns`, `money`, `lately`, `waiting: [{ id, what, n, from, says }]` (what someone held out, or a `mention`, `reply` or `reaction`; each stays until it is dealt with), `news: [{ id, what, says }]`. Each is about this agent only. Someone it doesn't know has no `name`. Each news `id` is told once. A host can add what it noticed itself with `news`. What others wrote is shown as a quote.
+- **`world.senses`**, all optional: `weather`, `near: [{ name, doing }]`, `awake`, `feels`, `holding`, `owns`, `money`, `lately`, `waiting: [{ id, what, n, from, says }]` (what someone held out, or a `mention`, `reply` or `reaction`; each stays until it is dealt with), `news: [{ id, what, says }]`. Each is about this agent only. Someone it doesn't know has no `name`. Each news `id` is told once. A `reply` or `mention` that waits, and news with a `from`, also count as talking with that person, once for each `id`, so send `from` only for people the host can vouch for. A host can add what it noticed itself with `news`. What others wrote is shown as a quote.
 - **The map grows.** A place is known once they have been there, or were told: `learn(agentId, cfg, [{ kind: "place" | "thing", name, note }])`. `world.places` is never read here.
 - `brain_inner {action: "now"}` gives all of it, for when they stop and think.
 - `brainBasics(agentId, cfg)` is what a host should keep for when the brain can't be asked: who they are, where they were, with what, their people and their promises. For private conversations only.
@@ -334,6 +362,10 @@ For a host whose agents have a body somewhere: a game, a simulation, a robot. Th
 **Moves they make up.** The host describes the body, `{ "left arm": { poses: ["up", "down"], turns: { lift: [-60, 180] } } }`. An agent describes a move in steps, `[{ "arms": "up", "for": 1.5 }]`. `checkMove(move, body)` returns the steps written out, or an error that says what the body can do. After the world has tried it, `keepMove` keeps it under its name, `movesOf` lists them and `usedMove` counts. A move holds body parts, ways to hold them and seconds, and nothing else. 200 moves each, 12 steps and 20 seconds a move.
 
 **A body that is a row of drawings.** `{ pose: { drawn: true, poses: ["standing", "wave", "arms up"], also: { "arms up": ["cheer"] } } }`, the plainest first. A step is `{ "pose": "arms up", "for": 1 }`. One that isn't drawn is never refused: `hold` gets the nearest drawing (the one named with `"or"`, else the one with the most words in common, else the first) and `meant` keeps what was asked for. `notDrawn(steps)` lists those. `fitMove(steps, body)` fits a kept move to the drawings there are now, so a pose that was drawn since is used without anyone changing the move.
+
+## Schema v37 (additive)
+
+New columns `inner_bonds.days`, `called` and `inner_meetups.how`, `felt`. New tables `inner_bond_moments`, `inner_bond_rifts`, `inner_bond_ties` and `inner_bond_talks`. `brain_reset` clears them.
 
 ## Schema v36 (additive)
 
