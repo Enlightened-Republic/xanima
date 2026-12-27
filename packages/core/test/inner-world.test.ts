@@ -77,6 +77,16 @@ describe("being together means being there", () => {
   });
 });
 
+it("nobody is woken for being lonely while they are out with someone", () => {
+  const id = some(), lonely = { innerLife: { traits: [], needRates: { ...calm, social: 3600 }, selfWake: { enabled: true, unlimited: ["*"], restMinutes: 0 } } } as Cfg, other = some("fern");
+  const plan = invite(id, FREE, { who: ["Fern"], what: "Cocoa" }, T0).id!;
+  deliverIn(id, FREE, { id: "m1", from: other, fromName: "Fern", to: "Moss", body: { kind: "answer", meetup: plan, yes: true } }, T0);
+  const open = claimWake(id, lonely, T0).wake!; finishWake(id, lonely, open.id, { ok: true, text: "Hi!" }, T0);
+  expect(claimWake(id, lonely, T0 + 20 * MIN).wake).toBeNull();
+  leaveTogether(id, FREE, plan, undefined, T0 + 20 * MIN);
+  expect(claimWake(id, lonely, T0 + 5 * H).wake!.kind).toBe("need");
+});
+
 describe("cut off in the middle of something", () => {
   const pour = { id: "a1", what: "You're pouring cocoa. It's 40% done." };
   it("comes before anything else, says it plainly, and stops asking after three tries", () => {

@@ -206,6 +206,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     const last = db.prepare("SELECT at, ended_at FROM inner_wakes ORDER BY at DESC, rowid DESC LIMIT 1").get() as { at: number; ended_at: number | null } | undefined;
     if (last && now - (last.ended_at ?? last.at) < c.restMinutes * MIN) return no("resting");
     if (capped) return no("daily_cap");
+    if (together && withCompany(db, world)) return no("in_conversation"); // out with someone: what they feel like, they can say there
     const talk = (db.prepare("SELECT MAX(created_at) AS at FROM episodes WHERE role IN ('user', 'assistant') AND created_at <= ?").get(now) as { at: number | null }).at;
     if (talk !== null && now - talk < c.quietMinutes * MIN) return no("in_conversation");
 
