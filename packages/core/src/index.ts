@@ -344,7 +344,7 @@ export { saveLeftOff, ownWords, buildLeftOff, leftOffOn } from "./inner-leftoff.
 export type { LeftOffInput, LeftOffRead } from "./inner-leftoff.js";
 export { contactConfig, CONTACT_KINDS, CONTACT_FROM } from "./inner-contact.js";
 export type { ContactAlert, ContactConfig, ContactKind, ContactFrom, WaitingContact } from "./inner-contact.js";
-export { checkMove, describeBody, moveKey, MAX_MOVES } from "./inner-moves.js";
+export { checkMove, describeBody, fitMove, notDrawn, moveKey, MAX_MOVES } from "./inner-moves.js";
 export type { Body, BodyPart, Move, MoveStep, MoveInput, MoveCheck } from "./inner-moves.js";
 export type { WorldConfig, Whereabouts, SelfWakeConfig, ClaimOptions, WakeOrder, WakeClaim, WakeSkip, WakeKind, WakeOutcome, FinishInput, FinishResult, WakeStatus, WakeNoteInput, InviteInput, MeetIn, MeetOut, MeetResult, OpenPlan } from "./inner-wake.js";
 export type { Need, InnerEventKind, InnerLifeConfig, NeedState, Moodlet, Want, InnerSnapshot, InnerEventInput, WantInput, MoodRung, TraitResolution } from "./inner-life.js";

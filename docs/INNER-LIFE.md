@@ -302,6 +302,8 @@ For a host whose agents have a body somewhere: a game, a simulation, a robot. Th
 
 **Moves they make up.** The host describes the body, `{ "left arm": { poses: ["up", "down"], turns: { lift: [-60, 180] } } }`. An agent describes a move in steps, `[{ "arms": "up", "for": 1.5 }]`. `checkMove(move, body)` returns the steps written out, or an error that says what the body can do. After the world has tried it, `keepMove` keeps it under its name, `movesOf` lists them and `usedMove` counts. A move holds body parts, ways to hold them and seconds, and nothing else. 200 moves each, 12 steps and 20 seconds a move.
 
+**A body that is a row of drawings.** `{ pose: { drawn: true, poses: ["standing", "wave", "arms up"], also: { "arms up": ["cheer"] } } }`, the plainest first. A step is `{ "pose": "arms up", "for": 1 }`. One that isn't drawn is never refused: `hold` gets the nearest drawing (the one named with `"or"`, else the one with the most words in common, else the first) and `meant` keeps what was asked for. `notDrawn(steps)` lists those. `fitMove(steps, body)` fits a kept move to the drawings there are now, so a pose that was drawn since is used without anyone changing the move.
+
 ## Schema v36 (additive)
 
 One new table, `inner_moves`, and one new column, `inner_wakes.host`.

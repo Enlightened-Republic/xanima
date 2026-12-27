@@ -12,7 +12,7 @@ Part of self-waking, so off by default, and only for a host that has a world to 
 - `world.unfinished` wakes an agent whose turn was cut off in the middle of doing something, before anything else, at most three times. In a hangout it goes on in that conversation. `world.finished` gives them the next word when something they started has come to its end.
 - `claimWake` takes `host: { id, run }`. After a hard kill the next run of the same host takes its unfinished turns back at once. Before, that agent could not be woken for half an hour.
 - `finishWake` takes `did` (doing something without a word is not silence) and `unfinished` (try again in a minute, not five).
-- `checkMove`, `keepMove`, `movesOf`, `usedMove`, and `brain_wake {action: "moves" | "move_keep" | "move_used"}`: moves an agent makes up from its body's parts, kept by name. Module `inner-moves.ts`.
+- `checkMove`, `keepMove`, `movesOf`, `usedMove`, and `brain_wake {action: "moves" | "move_keep" | "move_used"}`: moves an agent makes up from its body's parts, kept by name. Module `inner-moves.ts`. A body can also be a row of drawings: a pose that isn't drawn is shown as the nearest and used once it is (`fitMove`, `notDrawn`).
 - Additive schema bump v36 (one column, one table).
 - Tests: `packages/core/test/inner-world.test.ts`.
 

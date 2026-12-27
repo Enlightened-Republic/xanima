@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getDb } from "../src/db.js";
 import { innerTick } from "../src/inner-life.js";
 import { claimWake, finishWake, invite, answerInvite, leaveTogether, takeOut, sentOut, deliverIn, addWakeNote, wakeStatus, dispatchWakeTool, movesOf, keepMove, usedMove, type ClaimOptions, type FinishInput, type Whereabouts } from "../src/inner-wake.js";
-import { checkMove, MAX_MOVES, type Body, type MoveInput } from "../src/inner-moves.js";
+import { checkMove, fitMove, notDrawn, describeBody, MAX_MOVES, type Body, type MoveInput } from "../src/inner-moves.js";
 
 const MIN = 60_000, H = 60 * MIN, T0 = Date.UTC(2026, 10, 2, 12);
 type Cfg = Parameters<typeof claimWake>[1];
@@ -189,6 +189,35 @@ describe("moves they make up", () => {
     ["nothing moves", { name: "wait", steps: [{ for: 2 }] }, /nothing moves/],
     ["nothing", null, /name/],
   ])("refuses %s and says why", (_n, m, why) => { const r = checkMove(m, body); expect(r.ok).toBe(false); if (!r.ok) expect(r.error).toMatch(why); });
+  describe("a body that is a row of drawings", () => {
+    const row = (...more: string[]): Body => ({ pose: { drawn: true, poses: ["standing", "wave", "arms up", "holding a cup", ...more], also: { "arms up": ["cheer", "hands in the air"] } } });
+    const shown = (steps: Record<string, unknown>[], b = row()) => { const c = checkMove({ name: "a move", steps }, b); if (!c.ok) throw new Error(c.error); return c.steps; };
+    it.each<[string, Record<string, unknown>, string, string?]>([
+      ["a drawing by its name", { pose: "Arms-up" }, "arms up"],
+      ["another word for it", { pose: "cheer" }, "arms up"],
+      ["the nearest one they named", { pose: "bow", or: "wave" }, "wave", "bow"],
+      ["the one with most words in common", { pose: "holding a lantern" }, "holding a cup", "holding a lantern"],
+      ["the plainest when nothing is near", { pose: "hug" }, "standing", "hug"],
+      ["the same when the one they named isn't drawn either", { pose: "hug", or: "lean in" }, "standing", "hug"],
+    ])("shows %s", (_n, step, pose, meant) => { expect(shown([step])).toEqual([{ hold: { pose }, seconds: 1, ...(meant ? { meant: { pose: meant } } : {}) }]); });
+    it("keeps what was meant, uses it once it is drawn, and falls back when a drawing is gone", () => {
+      const id = some(), steps = shown([{ pose: "wave" }, { pose: "bow", or: "wave", for: 2 }]);
+      expect(notDrawn(steps)).toEqual([{ meant: "bow", shown: "wave" }]);
+      keepMove(id, FREE, { name: "hello", like: "", steps }, T0);
+      const kept = movesOf(id, FREE)[0]!.steps;
+      expect(kept).toEqual(steps);
+      expect(fitMove(kept, row())).toEqual(steps);
+      expect(fitMove(kept, row("bow"))).toEqual([{ hold: { pose: "wave" }, seconds: 1 }, { hold: { pose: "bow" }, seconds: 2 }]);
+      expect(fitMove(kept, { pose: { drawn: true, poses: ["standing"] } })).toEqual([{ hold: { pose: "standing" }, seconds: 1, meant: { pose: "wave" } }, { hold: { pose: "standing" }, seconds: 2, meant: { pose: "bow" } }]);
+    });
+    it("is still only ever a move, and says what there is", () => {
+      expect(describeBody(row())).toBe("pose (drawn: standing, wave, arms up, holding a cup)");
+      for (const bad of [{ exec: "x" }, { pose: "" }, { pose: "!!" }, { pose: { lift: 3 } }, { arms: "up" }, { or: "wave" }, { pose: "wave", url: "http://a" }]) expect(checkMove({ name: "bad", steps: [bad] }, row()).ok).toBe(false);
+      expect(checkMove({ name: "bad", steps: [{ pose: "wave" }] }, { pose: { drawn: true, poses: [] } }).ok).toBe(false);
+      const c = checkMove({ name: "joints", steps: [{ arms: "up", or: "out" }] }, body); expect(c.ok).toBe(false); // "or" means something only where there are drawings
+      expect(fitMove([{ hold: { "left arm": "up", head: "back" }, seconds: 1 }], body)).toEqual([{ hold: { "left arm": "up", head: "back" }, seconds: 1 }]);
+    });
+  });
   it("has a limit, and is off with self-waking", () => {
     const id = some(), steps = [{ hold: { head: "back" }, seconds: 1 }];
     for (let i = 0; i < MAX_MOVES; i++) keepMove(id, FREE, { name: `move ${i}`, like: "", steps }, T0);
