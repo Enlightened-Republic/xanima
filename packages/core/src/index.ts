@@ -327,12 +327,12 @@ export {
 export {
   continuityConfig, addWants, touchWant, dueWant, innerAway, awayText, composeAwayItems, foldAwayNotes, durationWords,
   weatherText, weatherData, composeWeather, recentWeather, feelingPhrase,
-  bondUpdate, bondRemove, listBonds, bondDirection, bondSleep, BOND_DIRECTIONS, BOND_WARM_AT, BOND_COOL_AT,
+  bondUpdate, bondRemove, listBonds, bondDirection, bondSleep, closeWords, SETTLE, UNSETTLED_AT, BOND_DIRECTIONS, BOND_WARM_AT, BOND_COOL_AT,
   continuityTurn, continuitySleep, continuitySnapshot, formatContinuityStatus, MAX_WANTS_PER_IMPORT,
 } from "./inner-continuity.js";
 export type {
   ContinuityConfig, WantResurfaceConfig, AwayConfig, WeatherConfig, BondsConfig, ImportWantsResult, DueWant, AwayInput, AwayResult,
-  WeatherData, WeatherMoodlet, BondDirection, BondView, BondInput, BondResult, ContinuitySnapshot,
+  WeatherData, WeatherMoodlet, BondDirection, Settle, BondView, BondInput, BondResult, ContinuitySnapshot,
 } from "./inner-continuity.js";
 // inner life, self-waking (v32): wants that start a turn
 export {

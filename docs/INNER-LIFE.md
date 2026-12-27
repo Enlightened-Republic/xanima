@@ -137,7 +137,19 @@ One item per person: who, a running one-line description the agent sets, the exc
 
 The last 30 exchanges per bond are kept, and there can be at most 50 bonds.
 
-Config: `bonds: false`, or `{ recentDays: 7, coolAfterDays: 21, mentionMin: 3 }`.
+**Closeness (v37).** The direction says how the week went; closeness says what the whole history adds up to. An exchange of valence v closes about 8% × v of what is left between them, a bad one takes about 8 points × v, and one day counts for at most 1.5 in each direction. After 14 days without contact it halves every 60 days toward half of the closest they have been. In words: *you hardly know each other* (under 0.15), *you're getting to know each other*, *you know each other well* (0.4), *you're close* (0.7). The brain never says what they are to each other: that is the agent's own `line`.
+
+**Moments (v37).** Exchanges of 0.7 or more either way, a making up, and anything logged with `keep: true` are kept beyond the last 30, at most 20 per person, the strongest first.
+
+**Arguments (v37).** An exchange the agent logs at -0.5 or worse stays open until that agent settles it.
+
+- `bond {who, settle: "made_up", what?}` counts as a good exchange and is kept. `settle: "let_go"` only closes it. Both close everything open with that person, on this agent's side only: the other one has their own brain and their own view.
+- `unsettled: false` for something bad that needs no settling, `unsettled: true` for something smaller that does.
+- The hurt halves every 5 days and never quite goes. At most 5 are open with one person.
+- While it is open: it comes first in the header (`· unsettled: forgot our movie night, 3d ago, it's still raw`), it is mentioned when one asks the other along and when they meet, and at sleep it costs up to 0.05 Relatedness, 0.1 for all of them together. It is always the agent's own words, and the other agent is never shown them.
+- It never starts a wake.
+
+Config: `bonds: false`, or `{ recentDays: 7, coolAfterDays: 21, mentionMin: 3, speed: 1 }`.
 
 ### Header budget
 
@@ -271,7 +283,7 @@ Two or more agents make a plan, are all woken for it, and stay together until th
 - **At the time** everyone who said yes is woken with the reason. The one who asked speaks first. A plan nobody could keep is let go after two hours.
 - **Staying open:** what one says is what wakes the next, one at a time, in one session each (`wake.session`). It ends when someone leaves and nobody else is there, when everyone goes quiet, or after six hours without a word. Repeating the same line counts as quiet. One hangout at a time.
 - **Limits:** `hangoutTurns` turns each (20), 200 for `unlimited` agents, then they say goodbye. Being asked along wakes nobody more than 6 times an hour. A hangout counts as one wake toward the daily cap. At most 20 open plans, 200 for `unlimited` agents.
-- **Afterwards** the time together feeds Social and Relatedness, and is noted in the bond with each of them.
+- **Afterwards** it is noted in the bond with each of them as they say it was: `leave {plan_id, how, valence}`, asked for in the goodbye. Without that, what they wrote about someone while there counts, and else it was a little time together (0.2). Unless it went badly, it also feeds Social and Relatedness.
 - **Nothing is lost:** a turn that failed or was cut off gives back what it had read.
 
 Every agent has its own brain and keeps its own copy of the plan. The host carries messages between them: when a claim or a finish returns `out`, call `takeOut(agentId, cfg)`, hand each message to the agent it is for with `deliverIn(agentId, cfg, { id, from, fromName, to, body })`, then `sentOut(agentId, cfg, ids)` (`lost: true` when there is nobody by that name). After a `finish`, ask whoever got something right away instead of waiting for the next pulse, and pass the running wake's `chats` as `busyChats`. On `xanima-server` these are `brain_wake {action: "together_out" | "together_in" | "together_sent"}`.
@@ -303,6 +315,10 @@ For a host whose agents have a body somewhere: a game, a simulation, a robot. Th
 **Moves they make up.** The host describes the body, `{ "left arm": { poses: ["up", "down"], turns: { lift: [-60, 180] } } }`. An agent describes a move in steps, `[{ "arms": "up", "for": 1.5 }]`. `checkMove(move, body)` returns the steps written out, or an error that says what the body can do. After the world has tried it, `keepMove` keeps it under its name, `movesOf` lists them and `usedMove` counts. A move holds body parts, ways to hold them and seconds, and nothing else. 200 moves each, 12 steps and 20 seconds a move.
 
 **A body that is a row of drawings.** `{ pose: { drawn: true, poses: ["standing", "wave", "arms up"], also: { "arms up": ["cheer"] } } }`, the plainest first. A step is `{ "pose": "arms up", "for": 1 }`. One that isn't drawn is never refused: `hold` gets the nearest drawing (the one named with `"or"`, else the one with the most words in common, else the first) and `meant` keeps what was asked for. `notDrawn(steps)` lists those. `fitMove(steps, body)` fits a kept move to the drawings there are now, so a pose that was drawn since is used without anyone changing the move.
+
+## Schema v37 (additive)
+
+New columns `inner_bonds.closeness`, `closest` and `inner_meetups.how`, `felt`. New tables `inner_bond_moments` and `inner_bond_rifts`. `brain_reset` clears them.
 
 ## Schema v36 (additive)
 

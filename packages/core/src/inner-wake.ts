@@ -29,7 +29,7 @@ import { durationWords } from "./inner-continuity.js";
 import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
-import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
+import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type HowItWas, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
 import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
@@ -288,7 +288,7 @@ function wakePrompt(db: Database.Database, s: InnerSnapshot, top: { kind: "need"
   if (need) {
     const people = need.need === "social" || need.need === "relatedness";
     const bond = people ? missed(db) : null;
-    if (bond) out.push(`It's been ${durationWords(now - bond.at)} since anything happened between you and ${bond.who}.`);
+    if (bond) out.push(`It's been ${durationWords(now - bond.at)} since anything happened between you and ${bond.who}.${bond.open ? ` You two never settled this: ${noEnd(bond.open)}.` : ""}`);
     else if (need.lastMetAt) out.push(`It's been ${durationWords(now - need.lastMetAt)} since you last had ${NEED_SPECS[need.need].metBy}.`);
   }
   const also = s.needs.filter((n) => n.need !== need?.need && n.deficit >= 0.5).sort((a, b) => b.discomfort - a.discomfort)[0];
@@ -300,9 +300,9 @@ function wakePrompt(db: Database.Database, s: InnerSnapshot, top: { kind: "need"
   return out.join(" ");
 }
 /** The person they get on with who has been quiet the longest. */
-function missed(db: Database.Database): { who: string; at: number } | null {
-  return (db.prepare(`SELECT b.who, b.last_event_at AS at FROM inner_bonds b WHERE b.last_event_at IS NOT NULL
-    AND (SELECT AVG(valence) FROM inner_bond_events e WHERE e.bond_id = b.id) > 0 ORDER BY b.last_event_at LIMIT 1`).get() as { who: string; at: number } | undefined) ?? null;
+function missed(db: Database.Database): { who: string; at: number; /** What is still open between them, in this agent's words. */ open: string | null } | null {
+  return (db.prepare(`SELECT b.who, b.last_event_at AS at, (SELECT what FROM inner_bond_rifts r WHERE r.bond_id = b.id AND r.settled_at IS NULL ORDER BY r.at DESC LIMIT 1) AS open FROM inner_bonds b WHERE b.last_event_at IS NOT NULL
+    AND (SELECT AVG(valence) FROM inner_bond_events e WHERE e.bond_id = b.id) > 0 ORDER BY b.last_event_at LIMIT 1`).get() as { who: string; at: number; open: string | null } | undefined) ?? null;
 }
 
 // ─── finish ──────────────────────────────────────────────────────────────────
@@ -395,9 +395,9 @@ export function answerInvite(agentId: string, cfg: Partial<BrainConfig>, a: { pl
   return off ? { ok: false, error: off } : answerDb(getDb(agentId), a.planId, a.yes, a.note, now);
 }
 /** Call a plan off, back out of one, or go home from a hangout. */
-export function leaveTogether(agentId: string, cfg: Partial<BrainConfig>, planId: string, note?: string, now = Date.now()): MeetResult {
+export function leaveTogether(agentId: string, cfg: Partial<BrainConfig>, planId: string, note?: string, now = Date.now(), was: HowItWas = {}): MeetResult {
   const off = meetGate(agentId, cfg);
-  return off ? { ok: false, error: off } : leaveDb(getDb(agentId), agentId, cfg, planId, note, now);
+  return off ? { ok: false, error: off } : leaveDb(getDb(agentId), agentId, cfg, planId, note, now, was);
 }
 /** The host carries messages between brains: take them, deliver each, then report them sent. */
 export const takeOut = (agentId: string, cfg: Partial<BrainConfig>): MeetOut[] => (togetherOn(cfg, agentId) ? outDb(getDb(agentId)) : []);

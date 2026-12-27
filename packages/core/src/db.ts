@@ -395,7 +395,7 @@ function initSchema(db: Database.Database): void {
 }
 
 /** Current brain.db schema version (v19 = Xanima 0.1.0 belief metadata, v20 = 0.2.0 decisions + goals, v21 = 0.2.0 draft expiry / note acks / lesson merges). */
-export const SCHEMA_VERSION = 36;
+export const SCHEMA_VERSION = 37;
 
 /**
  * v19 — Xanima 0.1.0 belief metadata. Additive only (ADD COLUMN with constant
@@ -1168,6 +1168,39 @@ export function migrateV36(db: Database.Database): void {
   `);
 }
 
+/**
+ * v37: friendships that last and arguments that stay open (inner-continuity.ts). How close two are
+ * (NULL until it is first worked out from the exchanges that are there), the moments that are kept,
+ * and what is unsettled; and how a hangout was for this agent (inner-together.ts). Additive.
+ */
+export function migrateV37(db: Database.Database): void {
+  const add = (table: string, col: string) => { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`); } catch { /* already there */ } };
+  add("inner_bonds", "closeness REAL");
+  add("inner_bonds", "closest REAL");
+  add("inner_meetups", "how TEXT");
+  add("inner_meetups", "felt REAL");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_bond_moments (
+      id      INTEGER PRIMARY KEY AUTOINCREMENT,
+      bond_id TEXT NOT NULL,
+      what    TEXT NOT NULL,
+      valence REAL NOT NULL,
+      at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_moments_bond ON inner_bond_moments(bond_id, at);
+    CREATE TABLE IF NOT EXISTS inner_bond_rifts (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      bond_id    TEXT NOT NULL,
+      what       TEXT NOT NULL,
+      hurt       REAL NOT NULL,
+      at         INTEGER NOT NULL,
+      settled_at INTEGER,
+      how        TEXT
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_rifts_bond ON inner_bond_rifts(bond_id, settled_at);
+  `);
+}
+
 function runMigrations(db: Database.Database): void {
   const TARGET = SCHEMA_VERSION;
   const row = db.prepare("SELECT version FROM schema_version LIMIT 1").get() as { version: number } | undefined;
@@ -1498,6 +1531,9 @@ function runMigrations(db: Database.Database): void {
   }
   if (current < 36) {
     migrateV36(db);
+  }
+  if (current < 37) {
+    migrateV37(db);
   }
 
   // Refresh FTS5 update triggers to include the WHEN clauses (code-2 F1.3). Old triggers

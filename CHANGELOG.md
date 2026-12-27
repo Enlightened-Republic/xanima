@@ -4,6 +4,17 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Friendships that last, and arguments that stay open (schema v37)
+
+Part of the inner life, so off with it. Bonds only: nothing here wakes anyone.
+
+- **Closeness.** Next to the direction of the last 7 days, a bond now has how close two have become (`closeness` 0..1, `close` in words). It takes about a month of good days, one day counts for only so much either way, and without contact it holds for two weeks and then fades slowly, never below half of the closest they were. `innerLife.bonds.speed` makes it faster or slower. Bonds from before are worked out from the exchanges they still have.
+- **Moments.** An exchange of 0.7 or more either way, a making up, and anything with `keep: true` outlives the last 30 exchanges. 20 for each person.
+- **Arguments.** An exchange of -0.5 or worse stays open until this agent settles it: `brain_inner bond {who, settle: "made_up" | "let_go"}`. It hurts less over time and never closes by itself. While open it comes first in the header, is mentioned when the two are about to meet, and costs a little Relatedness at sleep. `unsettled: true | false` overrides it for one exchange.
+- **How a hangout was.** `brain_inner leave` takes `how` and `valence`, asked for in the goodbye. **Changed:** a hangout used to count as an ordinary good exchange (0.5) whatever happened. Now it is what they said it was, else what they wrote about that person while there, else a little time together (0.2). One that went badly no longer feeds Social.
+- Additive schema bump v37 (four columns, two tables). Module `inner-continuity.ts`.
+- Tests: `packages/core/test/inner-bonds.test.ts`.
+
 ### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
 
 Part of self-waking, so off by default, and only for a host that has a world to connect.

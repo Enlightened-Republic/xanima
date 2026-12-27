@@ -22,7 +22,7 @@ describe("inner continuity: schema v31", () => {
   it("adds the tables and columns and bumps the schema version", () => {
     const id = fresh();
     const db = getDb(id);
-    expect(SCHEMA_VERSION).toBe(36);
+    expect(SCHEMA_VERSION).toBe(37);
     for (const t of TABLES) expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(t)).toBeTruthy();
     const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name);
     expect(cols("inner_wants")).toEqual(expect.arrayContaining(["touched_at", "last_surfaced_at", "surface_count"]));
@@ -39,7 +39,7 @@ describe("inner continuity: schema v31", () => {
     db.exec("DELETE FROM schema_version; INSERT INTO schema_version VALUES (30);");
     closeDb(id);
     const db2 = getDb(id);
-    expect((db2.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(36);
+    expect((db2.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(37);
     expect((db2.prepare("SELECT COUNT(*) AS n FROM nodes WHERE id = 'n-keep'").get() as { n: number }).n).toBe(1);
     expect(db2.prepare("SELECT what, surface_count FROM inner_wants WHERE what = 'keep this want'").get()).toEqual({ what: "keep this want", surface_count: 0 });
     for (const t of TABLES) expect(db2.prepare("SELECT name FROM sqlite_master WHERE name=?").get(t)).toBeTruthy();
@@ -64,7 +64,7 @@ describe("inner continuity: schema v31", () => {
     expect(c.wants).toEqual({ firstHours: 24, factor: 2, maxDays: 30, minGapHours: 6 });
     expect(c.away).toEqual({ minHours: 4, auto: true, importance: 0.25 });
     expect(c.weather).toEqual({ days: 3, keep: 7 });
-    expect(c.bonds).toEqual({ recentDays: 7, coolAfterDays: 21, mentionMin: 3 });
+    expect(c.bonds).toEqual({ recentDays: 7, coolAfterDays: 21, mentionMin: 3, speed: 1 });
     const off = continuityConfig({ innerLife: { wantResurface: false, away: false, weather: false, bonds: false, headerExtraLines: 0 } });
     expect(off).toEqual({ extraLines: 0, wants: null, away: null, weather: null, bonds: null });
     expect(continuityConfig({ innerLife: { away: { minHours: 1 } } }).away!.minHours).toBe(1);
@@ -559,11 +559,11 @@ describe("inner continuity: header budget, off switches, tool", () => {
     expect(call({ action: "away", hours: 1, moved: ["x"] }).text).toMatch(/^No away note: away 1h, under the 4h threshold/);
     expect(call({ action: "away", hours: 9, moved: ["the bakery reopened"] }, T0 + 2 * H).text).toBe("Away note kept: Away about 9 hours. While I was gone: the bakery reopened.");
     const b = call({ action: "bond", who: "Ines", what: "traded records", valence: 0.8, line: "records and honest notes" }, T0 + 2 * H);
-    expect(b.text).toBe("New bond · Ines: warming (1 exchange in 7d, net +0.8). records and honest notes Relatedness +0.12.");
+    expect(b.text).toBe("New bond · Ines: warming (1 exchange in 7d, net +0.8), you hardly know each other. records and honest notes Relatedness +0.12.");
     expect(call({ action: "bond", who: "Ines" }).isError).toBe(true);
     const st = call({ action: "status" }, T0 + 3 * H).text;
     expect(st).toContain("Bonds (1):");
-    expect(st).toContain("Ines · warming (1 exchange in 7d, net +0.8): records and honest notes");
+    expect(st).toContain("Ines · warming (1 exchange in 7d, net +0.8), you hardly know each other: records and honest notes");
     expect(st).toContain("+0.8 traded records (1h ago)");
     expect(st).toMatch(/Own wants and when they come back \(2\):/);
     expect(st).toMatch(/\] Paint the gate · untouched 2h · back in ~22h/);
