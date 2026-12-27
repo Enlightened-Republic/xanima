@@ -10,6 +10,7 @@ Part of self-waking, so off by default, and only for a host that can draw what a
 
 - `see` takes a tiny grey version of each picture, about one a second, and says whether it is worth a proper look: a new view, something that moved, or nothing. Agents get used to views, and a view grows new again with time away. No model, no image library. Module `inner-sight.ts`.
 - `keepSight`, `sightsOf` and `inFront`: what they saw and felt, with the host's name for the picture, and a line for the start of a turn. `brain_wake {action: "see" | "sight_keep" | "sights"}`.
+- `lookFor`: a thing they name, and where in which picture they last saw it, so that the host can turn their eyes to it.
 - `claimWake` takes `world.saw`: something worth their while wakes them once, six times a day at most (an hour for `unlimited`). The order carries `picture`.
 - Additive schema bump v38 (three tables).
 - Tests: `packages/core/test/inner-sight.test.ts`.

@@ -1199,6 +1199,7 @@ export function migrateV38(db: Database.Database): void {
       what    TEXT NOT NULL,
       felt    TEXT NOT NULL DEFAULT '',
       picture TEXT,
+      things  TEXT NOT NULL DEFAULT '[]',
       at      INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_inner_sights_at ON inner_sights(at);

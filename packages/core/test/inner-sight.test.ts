@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { claimWake, dispatchWakeTool, finishWake, inFront, keepSight, see, sightsOf, SIGHT_H, SIGHT_W } from "../src/index.js";
+import { claimWake, dispatchWakeTool, finishWake, inFront, keepSight, lookFor, see, sightsOf, SIGHT_H, SIGHT_W } from "../src/index.js";
 import { closeDb } from "../src/db.js";
 
 const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -89,6 +89,19 @@ describe("remembering what was seen", () => {
     expect(inFront(agent, cfg, T0 + 3 * DAY)!.text).toMatch(/as you remember it from about 3 days ago: A pond with a heron\. You felt: Quiet/);
     expect(sightsOf(agent, cfg, { about: "heron" })).toHaveLength(1);
     expect(sightsOf(agent, cfg, { about: "castle" })).toHaveLength(0);
+  });
+});
+
+describe("look at that", () => {
+  it("finds a thing by name where they last saw it, and nothing they have never seen", () => {
+    fresh();
+    keepSight(agent, cfg, { what: "A street.", picture: "p/1", things: [{ what: "Algen's Curiosities shop", x: 0.8, y: 0.4 }, { what: "bakery shop", x: 0.2, y: 0.5 }] }, T0);
+    keepSight(agent, cfg, { what: "Another street.", picture: "p/2", things: [{ what: "flower shop", x: 0.5, y: 0.5 }, { what: "off the picture", x: 3, y: 0.5 }] }, T0 + MIN);
+    expect(lookFor(agent, cfg, "Algen's shop")).toMatchObject({ picture: "p/1", x: 0.8, y: 0.4 });
+    expect(lookFor(agent, cfg, "the shop")).toMatchObject({ picture: "p/2", what: "flower shop" });
+    expect(lookFor(agent, cfg, "the castle")).toBeNull();
+    expect(lookFor(agent, cfg, "off the picture")).toBeNull();
+    expect(lookFor(agent, cfg, "")).toBeNull();
   });
 });
 

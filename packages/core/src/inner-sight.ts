@@ -56,8 +56,12 @@ export interface Glimpse {
   /** The view this belongs to. Hand it to `keepSight`. */
   view: string | null;
 }
-export interface SightInput { view?: string | null; /** What is there, in a few words. */ what: string; /** What it was like for them, in their own words. */ felt?: string; /** Where the host keeps the picture. */ picture?: string; place?: string }
-export interface Sight { id: string; what: string; felt: string; picture: string | null; place: string; at: number }
+/** A thing in a picture, and where: x and y from 0 to 1, from the top left. */
+export interface SeenThing { what: string; x: number; y: number }
+/** Where to turn the eyes for something they have in mind. `picture`, `x` and `y` point at it in what they saw. */
+export interface Found { what: string; x: number; y: number; picture: string | null; place: string; at: number }
+export interface SightInput { /** What was where in the picture, so that they can turn to it by name later. */ things?: SeenThing[]; view?: string | null; /** What is there, in a few words. */ what: string; /** What it was like for them, in their own words. */ felt?: string; /** Where the host keeps the picture. */ picture?: string; place?: string }
+export interface Sight { id: string; what: string; felt: string; picture: string | null; place: string; at: number; things: SeenThing[] }
 
 interface ViewRow { id: string; place: string; sig: Buffer; seen: number; first_at: number; last_at: number }
 const oneLine = (s: unknown, max: number) => { const t = (typeof s === "string" ? s : "").replace(/[\s\u0000-\u001f]+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
@@ -124,22 +128,38 @@ export function seeDb(db: Database.Database, v: View, now: number, o: SeeOptions
   }).immediate();
 }
 
+const inside = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= 1;
+const thingsOf = (t: unknown): SeenThing[] => (Array.isArray(t) ? t : []).filter((x) => oneLine(x?.what, 80) && inside(x.x) && inside(x.y)).slice(0, 12).map((x) => ({ what: oneLine(x.what, 80), x: x.x, y: x.y }));
+const wordsOf = (s: string | undefined) => (s ?? "").toLowerCase().replace(/['’]s\b/g, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && w !== "the").slice(0, 8);
 /** Keep what they saw. A few words are enough; the picture is the host's. */
 export function keepSightDb(db: Database.Database, s: SightInput, now: number): { ok: boolean; id?: string; error?: string } {
   const what = oneLine(s?.what, 400);
   if (!what) return { ok: false, error: "say what they saw" };
   const id = randomUUID(), view = s.view && db.prepare("SELECT 1 FROM inner_views WHERE id = ?").get(s.view) ? s.view : null;
-  db.prepare("INSERT INTO inner_sights (id, view, place, what, felt, picture, at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, view, oneLine(s.place, 100), what, oneLine(s.felt, 400), oneLine(s.picture, 500) || null, now);
+  db.prepare("INSERT INTO inner_sights (id, view, place, what, felt, picture, things, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, view, oneLine(s.place, 100), what, oneLine(s.felt, 400), oneLine(s.picture, 500) || null, JSON.stringify(thingsOf(s.things)), now);
   return { ok: true, id };
 }
-const sight = (r: Record<string, unknown>): Sight => ({ id: r["id"] as string, what: r["what"] as string, felt: r["felt"] as string, picture: r["picture"] as string | null, place: r["place"] as string, at: r["at"] as number });
+const sight = (r: Record<string, unknown>): Sight => ({ id: r["id"] as string, what: r["what"] as string, felt: r["felt"] as string, picture: r["picture"] as string | null, place: r["place"] as string, at: r["at"] as number, things: JSON.parse(r["things"] as string) as SeenThing[] });
 /** What they remember seeing, newest first, or only what has one of these words in it. */
 export function sightsDb(db: Database.Database, o: { about?: string; limit?: number } = {}): Sight[] {
-  const limit = Math.max(1, Math.min(200, Math.floor(o.limit ?? 20))), words = (o.about ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2).slice(0, 8);
+  const limit = Math.max(1, Math.min(200, Math.floor(o.limit ?? 20))), words = wordsOf(o.about);
   const rows = words.length
-    ? db.prepare(`SELECT * FROM inner_sights WHERE ${words.map(() => "instr(lower(what || ' ' || felt || ' ' || place), ?) > 0").join(" OR ")} ORDER BY at DESC, rowid DESC LIMIT ?`).all(...words, limit)
+    ? db.prepare(`SELECT * FROM inner_sights WHERE ${words.map(() => "instr(lower(what || ' ' || felt || ' ' || place || ' ' || things), ?) > 0").join(" OR ")} ORDER BY at DESC, rowid DESC LIMIT ?`).all(...words, limit)
     : db.prepare("SELECT * FROM inner_sights ORDER BY at DESC, rowid DESC LIMIT ?").all(limit);
   return (rows as Array<Record<string, unknown>>).map(sight);
+}
+/**
+ * "Look at that": the last time they saw what they have in mind, and where in the picture it was. The thing with the
+ * most of their words wins, the newest of those first. Null when they have never seen it: then they have to look around.
+ */
+export function lookForDb(db: Database.Database, about: string): Found | null {
+  const words = wordsOf(about);
+  let best: Found | null = null, most = 0;
+  for (const s of words.length ? sightsDb(db, { about, limit: 200 }) : []) for (const t of s.things) {
+    const has = new Set(wordsOf(t.what)), n = words.filter((w) => has.has(w)).length;
+    if (n > most) { most = n; best = { ...t, picture: s.picture, place: s.place, at: s.at }; }
+  }
+  return best;
 }
 /** A line for the start of a turn: what is before their eyes, and the last time they were here. Empty when the eyes were closed for a while. */
 export function inFrontDb(db: Database.Database, now: number): { text: string; picture: string | null } | null {

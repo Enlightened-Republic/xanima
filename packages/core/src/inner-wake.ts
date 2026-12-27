@@ -31,7 +31,7 @@ import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
 import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
-import { inFrontDb, keepSightDb, seeDb, sightsDb, SIGHT_H, SIGHT_W, type Glimpse, type SeeOptions, type Sight, type SightInput, type View } from "./inner-sight.js";
+import { inFrontDb, keepSightDb, lookForDb, seeDb, sightsDb, SIGHT_H, SIGHT_W, type Glimpse, type SeeOptions, type Sight, type SightInput, type View, type Found } from "./inner-sight.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -436,6 +436,8 @@ export const see = (agentId: string, cfg: Partial<BrainConfig>, view: View, now 
 /** Keep what they saw, with what they felt about it. */
 export const keepSight = (agentId: string, cfg: Partial<BrainConfig>, s: SightInput, now = Date.now()): { ok: boolean; id?: string; error?: string } => (selfWakeOn(cfg, agentId) ? keepSightDb(getDb(agentId), s, now) : { ok: false, error: SELF_WAKE_OFF });
 export const sightsOf = (agentId: string, cfg: Partial<BrainConfig>, o: { about?: string; limit?: number } = {}): Sight[] => (selfWakeOn(cfg, agentId) ? sightsDb(getDb(agentId), o) : []);
+/** Something they have in mind ("Algen's shop"): where they last saw it, so that the eyes can turn to it. Null when they never did. */
+export const lookFor = (agentId: string, cfg: Partial<BrainConfig>, about: string): Found | null => (selfWakeOn(cfg, agentId) ? lookForDb(getDb(agentId), about) : null);
 /** What is before their eyes, for the start of any turn. */
 export const inFront = (agentId: string, cfg: Partial<BrainConfig>, now = Date.now()): { text: string; picture: string | null } | null => (selfWakeOn(cfg, agentId) ? inFrontDb(getDb(agentId), now) : null);
 
@@ -503,11 +505,12 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "move_used": return ok({ known: usedMove(agentId, cfg, s("name"), now) });
     case "see": { const v = args["view"] as View | undefined; if (!Array.isArray(v?.grey) || v.grey.length !== SIGHT_W * SIGHT_H || !v.grey.every((x) => typeof x === "number" && x >= 0 && x <= 255)) return err(`see needs view.grey: ${SIGHT_W * SIGHT_H} numbers from 0 to 255 (${SIGHT_W} x ${SIGHT_H}, row by row)`); return ok(see(agentId, cfg, { grey: v.grey, ...(typeof v.place === "string" ? { place: v.place } : {}), moving: v.moving === true, blocked: v.blocked === true }, now) ?? { off: true }); }
     case "sight_keep": return ok(keepSight(agentId, cfg, (args["sight"] ?? {}) as SightInput, now));
+    case "look_for": return ok({ found: lookFor(agentId, cfg, typeof args["about"] === "string" ? args["about"] : "") });
     case "sights": return ok({ sights: sightsOf(agentId, cfg, { ...(typeof args["about"] === "string" ? { about: args["about"] } : {}) }), inFront: inFront(agentId, cfg, now) });
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, see, sight_keep, sights, stop, start or status");
+    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, see, sight_keep, sights, look_for, stop, start or status");
   }
 }
 

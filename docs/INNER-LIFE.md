@@ -319,11 +319,13 @@ For a host that can draw what an agent has in front of it. It hands over every p
 
 When `look` is true the host shows the real picture to a model that can see, and hands what came of it to `keepSight(agentId, cfg, { view, what, felt?, picture?, place? })`. The picture stays with the host; `picture` is its name for it. `inFront` gives a turn that starts what is before their eyes, and how it was for them the last time. `sightsOf` lists what they remember seeing.
 
+**"Look at that."** `keepSight` takes `things: [{ what, x, y }]`, where each thing was in the picture. `lookFor(agentId, cfg, "Algen's shop")` then returns where they last saw it, `{ what, picture, x, y, place, at }`, and the host turns the eyes there. Nobody has to aim. Null means they have never seen it, and they have to look around like anyone else.
+
 `claimWake(..., { world: { saw: { id, what, picture? } } })` wakes them once for something worth their while (`world-saw:`), without waiting for the rest period, six times a day at most (an hour for agents in `unlimited`). The order carries `picture`: show them the picture itself, not only the words.
 
 `place` should be a number or a word that gives nothing away. A place they haven't been to should never reach the brain by this road.
 
-On `xanima-server`: `brain_wake {action: "see" | "sight_keep" | "sights"}`.
+On `xanima-server`: `brain_wake {action: "see" | "sight_keep" | "sights" | "look_for"}`.
 
 ## Schema v38 (additive)
 
