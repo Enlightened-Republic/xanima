@@ -81,7 +81,7 @@ describe("rooms on the service", () => {
       expect((await tool(h.url, nova, "brain_query", { query: "standup", scope: "private" })).text).toMatch(/10:00/); // her private memory is unchanged
       const audit = readFileSync(h.cfg.auditFile, "utf8");
       expect(audit).toMatch(/brain_publish/);
-      expect(audit).not.toMatch(/9:30/);
+      expect(audit.replace(/"time":"[^"]*"/g, "")).not.toMatch(/9:30/); // the clock itself can read 9:30
     } finally { await h.stop(); }
   });
 
