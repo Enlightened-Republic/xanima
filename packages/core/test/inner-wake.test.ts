@@ -318,7 +318,7 @@ describe("self-wake: tools and storage", () => {
     for (const t of ["inner_wakes", "inner_wake_notes", "inner_wake_state"]) db.exec(`DROP TABLE ${t}`);
     db.exec("DELETE FROM schema_version; INSERT INTO schema_version VALUES (31);");
     closeDb(id);
-    expect((getDb(id).prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(37);
+    expect((getDb(id).prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(38);
     expect(getDb(id).prepare("SELECT 1 FROM inner_wants WHERE what = 'keep this want'").get()).toBeTruthy();
     expect(claimWake(id, on(), T0 + 40 * H).wake).toBeTruthy();
     resetBrain(id);

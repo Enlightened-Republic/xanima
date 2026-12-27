@@ -1,5 +1,5 @@
 /**
- * Inner life, sight (schema v37): what the eyes do before anyone has to think.
+ * Inner life, sight (schema v38): what the eyes do before anyone has to think.
  *
  * A host that can draw what an agent has in front of it hands every picture to `see`, about once a
  * second. Most of them end here, for free: a street walked every day does not ask for attention.

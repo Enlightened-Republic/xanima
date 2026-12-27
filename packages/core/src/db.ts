@@ -395,7 +395,7 @@ function initSchema(db: Database.Database): void {
 }
 
 /** Current brain.db schema version (v19 = Xanima 0.1.0 belief metadata, v20 = 0.2.0 decisions + goals, v21 = 0.2.0 draft expiry / note acks / lesson merges). */
-export const SCHEMA_VERSION = 37;
+export const SCHEMA_VERSION = 38;
 
 /**
  * v19 — Xanima 0.1.0 belief metadata. Additive only (ADD COLUMN with constant
@@ -1169,10 +1169,11 @@ export function migrateV36(db: Database.Database): void {
 }
 
 /**
- * v37: sight (inner-sight.ts). Views an agent knows by heart, what was before their eyes last, and
- * what they saw that they kept. The pictures themselves stay with the host. Additive.
+ * v38: sight (inner-sight.ts). Views an agent knows by heart, what was before their eyes last, and
+ * what they saw that they kept. The pictures themselves stay with the host. Additive. v37 is taken by relationships (PR 38),
+ * which goes in before this one.
  */
-export function migrateV37(db: Database.Database): void {
+export function migrateV38(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS inner_views (
       id       TEXT PRIMARY KEY,
@@ -1536,8 +1537,8 @@ function runMigrations(db: Database.Database): void {
   if (current < 36) {
     migrateV36(db);
   }
-  if (current < 37) {
-    migrateV37(db);
+  if (current < 38) {
+    migrateV38(db);
   }
 
   // Refresh FTS5 update triggers to include the WHEN clauses (code-2 F1.3). Old triggers

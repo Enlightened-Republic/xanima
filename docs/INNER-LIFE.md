@@ -304,7 +304,7 @@ For a host whose agents have a body somewhere: a game, a simulation, a robot. Th
 
 **A body that is a row of drawings.** `{ pose: { drawn: true, poses: ["standing", "wave", "arms up"], also: { "arms up": ["cheer"] } } }`, the plainest first. A step is `{ "pose": "arms up", "for": 1 }`. One that isn't drawn is never refused: `hold` gets the nearest drawing (the one named with `"or"`, else the one with the most words in common, else the first) and `meant` keeps what was asked for. `notDrawn(steps)` lists those. `fitMove(steps, body)` fits a kept move to the drawings there are now, so a pose that was drawn since is used without anyone changing the move.
 
-### Eyes (schema v37)
+### Eyes (schema v38)
 
 For a host that can draw what an agent has in front of it. It hands over every picture, about one a second, and only what deserves it is looked at.
 
@@ -325,7 +325,7 @@ When `look` is true the host shows the real picture to a model that can see, and
 
 On `xanima-server`: `brain_wake {action: "see" | "sight_keep" | "sights"}`.
 
-## Schema v37 (additive)
+## Schema v38 (additive)
 
 Three new tables: `inner_views` (views known by heart, 768 bytes each, 2,000 at most), `inner_eyes` (the last picture, one row) and `inner_sights` (what they saw and kept).
 
