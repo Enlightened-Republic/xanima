@@ -56,6 +56,8 @@ const LEARNED_STATE_TABLES: readonly string[] = [
   "inner_away_notes", "inner_weather", "inner_bonds", "inner_bond_events",
   // inner life, self-waking (v32): wakes, "wake me when" notes, stop switch
   "inner_wakes", "inner_wake_notes", "inner_wake_state", "inner_wake_contacts", "inner_left_off", "inner_meetups", "inner_meet_lines", "inner_meet_out", "inner_moves",
+  // inner life, sight (v37): views known by heart, the last picture, what they saw and kept
+  "inner_views", "inner_eyes", "inner_sights",
 ];
 
 /**

@@ -31,6 +31,7 @@ import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
 import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
+import { inFrontDb, keepSightDb, seeDb, sightsDb, SIGHT_H, SIGHT_W, type Glimpse, type SeeOptions, type Sight, type SightInput, type View } from "./inner-sight.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -135,7 +136,7 @@ const LOST_MS = 30 * MIN;
 // ─── claim ───────────────────────────────────────────────────────────────────
 
 export type WakeSkip = "off" | "paused" | "already_awake" | "resting" | "daily_cap" | "in_conversation" | "nothing_strong_enough";
-export interface WakeOrder { id: string; kind: WakeKind; key: string; reason: string; urge: number; line: number; prompt: string; /** Group chats and hangouts this wake is about to answer. While it runs, pass them as `busyChats` for the others in them. */ chats: string[]; /** The conversation it belongs in, when it is not the agent's own. */ session?: string }
+export interface WakeOrder { /** The host's picture that belongs to it: show them the picture itself. */ picture?: string; id: string; kind: WakeKind; key: string; reason: string; urge: number; line: number; prompt: string; /** Group chats and hangouts this wake is about to answer. While it runs, pass them as `busyChats` for the others in them. */ chats: string[]; /** The conversation it belongs in, when it is not the agent's own. */ session?: string }
 /** Where this agent's body is, as the world says. `place` is "" on the way somewhere. */
 export interface Whereabouts {
   place: string; moving?: boolean;
@@ -145,6 +146,8 @@ export interface Whereabouts {
   unfinished?: { id: string; what: string };
   /** Something they started that has come to its end since they last looked. */
   finished?: { id: string; what: string };
+  /** Something before their eyes that a look found worth their while. `picture` is the host's, for the turn. */
+  saw?: { id: string; what: string; picture?: string };
 }
 export interface ClaimOptions {
   busyChats?: readonly string[];
@@ -203,6 +206,12 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
       const session = together ? outNow(db) : null;
       return { wake: record(db, { kind: "world", key: `world-done:${done.id}`, reason: oneLine(done.what, 200), urge: 1, line: 0, prompt: `${oneLine(done.what, 300)} ${session ? "" : "Nobody asked you for anything. "}What now? You can go on with what you had in mind, do something else, or let it be. If you let it pass, say so.`, chats: [], ...(session ? { session: sessionOf(session) } : {}) }, now, opts.host) };
     }
+    // Something caught their eye. Surprise does not wait for the rest period, but it can't fill a day either.
+    const saw = world?.saw;
+    if (saw && !capped && !db.prepare("SELECT 1 FROM inner_wakes WHERE key = ?").get(`world-saw:${saw.id}`) && (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE key LIKE 'world-saw:%' AND at > ?").get(now - (unlimited ? HOUR : DAY)) as { n: number }).n < SAW_WAKES) {
+      const session = together ? outNow(db) : null;
+      return { wake: record(db, { kind: "world", key: `world-saw:${saw.id}`, reason: `saw: ${oneLine(saw.what, 200)}`, urge: 1, line: 0, prompt: `Something caught your eye: ${oneLine(saw.what, 300)} ${saw.picture ? "You are looking at it now. " : ""}Take it in. You can go closer, look around, tell someone, or carry on. If you let it pass, say so.`, chats: [], ...(saw.picture ? { picture: saw.picture } : {}), ...(session ? { session: sessionOf(session) } : {}) }, now, opts.host) };
+    }
     const last = db.prepare("SELECT at, ended_at FROM inner_wakes ORDER BY at DESC, rowid DESC LIMIT 1").get() as { at: number; ended_at: number | null } | undefined;
     if (last && now - (last.ended_at ?? last.at) < c.restMinutes * MIN) return no("resting");
     if (capped) return no("daily_cap");
@@ -230,6 +239,8 @@ function record(db: Database.Database, w: Omit<WakeOrder, "id">, now: number, ho
   return { id, ...w };
 }
 /** Tries for one half-done thing, and the least time between them. After that it is up to the world what becomes of it. */
+/** Wakes for something they saw: a day, or an hour for agents in `unlimited`. */
+const SAW_WAKES = 6;
 const HALF_TRIES = 3, HALF_AGAIN = MIN;
 function halfDone(db: Database.Database, u: { id: string; what: string }, now: number): Omit<WakeOrder, "id"> | null {
   const key = `world-half:${u.id}`, tries = db.prepare("SELECT COUNT(*) AS n, MAX(COALESCE(ended_at, at)) AS last FROM inner_wakes WHERE key = ?").get(key) as { n: number; last: number | null };
@@ -418,6 +429,16 @@ export const usedMove = (agentId: string, cfg: Partial<BrainConfig>, name: strin
 
 // ─── read side ───────────────────────────────────────────────────────────────
 
+// ─── sight ───────────────────────────────────────────────────────────────────
+
+/** One picture from the agent's own eyes: is there anything in it to look at? Null while self-waking is off. */
+export const see = (agentId: string, cfg: Partial<BrainConfig>, view: View, now = Date.now(), o: SeeOptions = {}): Glimpse | null => (selfWakeOn(cfg, agentId) ? seeDb(getDb(agentId), view, now, o) : null);
+/** Keep what they saw, with what they felt about it. */
+export const keepSight = (agentId: string, cfg: Partial<BrainConfig>, s: SightInput, now = Date.now()): { ok: boolean; id?: string; error?: string } => (selfWakeOn(cfg, agentId) ? keepSightDb(getDb(agentId), s, now) : { ok: false, error: SELF_WAKE_OFF });
+export const sightsOf = (agentId: string, cfg: Partial<BrainConfig>, o: { about?: string; limit?: number } = {}): Sight[] => (selfWakeOn(cfg, agentId) ? sightsDb(getDb(agentId), o) : []);
+/** What is before their eyes, for the start of any turn. */
+export const inFront = (agentId: string, cfg: Partial<BrainConfig>, now = Date.now()): { text: string; picture: string | null } | null => (selfWakeOn(cfg, agentId) ? inFrontDb(getDb(agentId), now) : null);
+
 export interface WakeStatus {
   on: boolean; paused: boolean; pausedReason: string | null; failures: number; unlimited: boolean; last24h: number; dailyMax: number | null;
   waiting: Array<{ id: string; what: string; dueAt: number | null; on: string | null; every: string | null }>;
@@ -480,10 +501,13 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "moves": return ok({ moves: movesOf(agentId, cfg) });
     case "move_keep": return ok(keepMove(agentId, cfg, { name: s("name"), like: s("like"), steps: stepsOf(args["steps"]) }, now));
     case "move_used": return ok({ known: usedMove(agentId, cfg, s("name"), now) });
+    case "see": { const v = args["view"] as View | undefined; if (!Array.isArray(v?.grey) || v.grey.length !== SIGHT_W * SIGHT_H || !v.grey.every((x) => typeof x === "number" && x >= 0 && x <= 255)) return err(`see needs view.grey: ${SIGHT_W * SIGHT_H} numbers from 0 to 255 (${SIGHT_W} x ${SIGHT_H}, row by row)`); return ok(see(agentId, cfg, { grey: v.grey, ...(typeof v.place === "string" ? { place: v.place } : {}), moving: v.moving === true, blocked: v.blocked === true }, now) ?? { off: true }); }
+    case "sight_keep": return ok(keepSight(agentId, cfg, (args["sight"] ?? {}) as SightInput, now));
+    case "sights": return ok({ sights: sightsOf(agentId, cfg, { ...(typeof args["about"] === "string" ? { about: args["about"] } : {}) }), inFront: inFront(agentId, cfg, now) });
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, stop, start or status");
+    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, see, sight_keep, sights, stop, start or status");
   }
 }
 
@@ -492,8 +516,8 @@ const thing = (v: unknown) => { const o = v as { id?: unknown; what?: unknown } 
 export function readWhereabouts(v: unknown): Whereabouts | undefined {
   const o = v as Record<string, unknown> | null | undefined;
   if (!o || typeof o !== "object" || typeof o["place"] !== "string") return undefined;
-  const unfinished = thing(o["unfinished"]), finished = thing(o["finished"]);
-  return { place: o["place"].slice(0, 100), moving: o["moving"] === true, places: Array.isArray(o["places"]) ? o["places"].filter((p): p is string => typeof p === "string").slice(0, 500) : [], ...(unfinished ? { unfinished } : {}), ...(finished ? { finished } : {}) };
+  const unfinished = thing(o["unfinished"]), finished = thing(o["finished"]), saw = thing(o["saw"]), pic = (o["saw"] as { picture?: unknown } | undefined)?.picture;
+  return { place: o["place"].slice(0, 100), moving: o["moving"] === true, places: Array.isArray(o["places"]) ? o["places"].filter((p): p is string => typeof p === "string").slice(0, 500) : [], ...(unfinished ? { unfinished } : {}), ...(finished ? { finished } : {}), ...(saw ? { saw: { ...saw, ...(typeof pic === "string" && pic ? { picture: pic.slice(0, 500) } : {}) } } : {}) };
 }
 const whereabouts = (v: unknown) => { const world = readWhereabouts(v); return world ? { world } : {}; };
 const hostOf = (v: unknown) => { const h = v as { id?: unknown; run?: unknown } | null | undefined; return h && typeof h === "object" && typeof h.id === "string" && h.id && typeof h.run === "string" && h.run ? { host: { id: h.id.slice(0, 200), run: h.run.slice(0, 100) } } : {}; };

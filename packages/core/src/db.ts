@@ -395,7 +395,7 @@ function initSchema(db: Database.Database): void {
 }
 
 /** Current brain.db schema version (v19 = Xanima 0.1.0 belief metadata, v20 = 0.2.0 decisions + goals, v21 = 0.2.0 draft expiry / note acks / lesson merges). */
-export const SCHEMA_VERSION = 36;
+export const SCHEMA_VERSION = 37;
 
 /**
  * v19 — Xanima 0.1.0 belief metadata. Additive only (ADD COLUMN with constant
@@ -1168,6 +1168,43 @@ export function migrateV36(db: Database.Database): void {
   `);
 }
 
+/**
+ * v37: sight (inner-sight.ts). Views an agent knows by heart, what was before their eyes last, and
+ * what they saw that they kept. The pictures themselves stay with the host. Additive.
+ */
+export function migrateV37(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_views (
+      id       TEXT PRIMARY KEY,
+      place    TEXT NOT NULL DEFAULT '',
+      sig      BLOB NOT NULL,
+      seen     INTEGER NOT NULL DEFAULT 0,
+      first_at INTEGER NOT NULL,
+      last_at  INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_inner_views_place ON inner_views(place);
+    CREATE TABLE IF NOT EXISTS inner_eyes (
+      id        INTEGER PRIMARY KEY CHECK (id = 1),
+      grey      BLOB NOT NULL,
+      view      TEXT,
+      place     TEXT NOT NULL DEFAULT '',
+      at        INTEGER NOT NULL,
+      looked_at INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS inner_sights (
+      id      TEXT PRIMARY KEY,
+      view    TEXT,
+      place   TEXT NOT NULL DEFAULT '',
+      what    TEXT NOT NULL,
+      felt    TEXT NOT NULL DEFAULT '',
+      picture TEXT,
+      at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_inner_sights_at ON inner_sights(at);
+    CREATE INDEX IF NOT EXISTS idx_inner_sights_view ON inner_sights(view);
+  `);
+}
+
 function runMigrations(db: Database.Database): void {
   const TARGET = SCHEMA_VERSION;
   const row = db.prepare("SELECT version FROM schema_version LIMIT 1").get() as { version: number } | undefined;
@@ -1498,6 +1535,9 @@ function runMigrations(db: Database.Database): void {
   }
   if (current < 36) {
     migrateV36(db);
+  }
+  if (current < 37) {
+    migrateV37(db);
   }
 
   // Refresh FTS5 update triggers to include the WHEN clauses (code-2 F1.3). Old triggers

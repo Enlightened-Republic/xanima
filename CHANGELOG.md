@@ -4,6 +4,16 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Eyes: what is new, what moved, what they remember seeing (schema v37)
+
+Part of self-waking, so off by default, and only for a host that can draw what an agent has in front of it.
+
+- `see` takes a tiny grey version of each picture, about one a second, and says whether it is worth a proper look: a new view, something that moved, or nothing. Agents get used to views, and a view grows new again with time away. No model, no image library. Module `inner-sight.ts`.
+- `keepSight`, `sightsOf` and `inFront`: what they saw and felt, with the host's name for the picture, and a line for the start of a turn. `brain_wake {action: "see" | "sight_keep" | "sights"}`.
+- `claimWake` takes `world.saw`: something worth their while wakes them once, six times a day at most (an hour for `unlimited`). The order carries `picture`.
+- Additive schema bump v37 (three tables).
+- Tests: `packages/core/test/inner-sight.test.ts`.
+
 ### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
 
 Part of self-waking, so off by default, and only for a host that has a world to connect.

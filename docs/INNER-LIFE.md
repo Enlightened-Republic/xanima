@@ -304,6 +304,31 @@ For a host whose agents have a body somewhere: a game, a simulation, a robot. Th
 
 **A body that is a row of drawings.** `{ pose: { drawn: true, poses: ["standing", "wave", "arms up"], also: { "arms up": ["cheer"] } } }`, the plainest first. A step is `{ "pose": "arms up", "for": 1 }`. One that isn't drawn is never refused: `hold` gets the nearest drawing (the one named with `"or"`, else the one with the most words in common, else the first) and `meant` keeps what was asked for. `notDrawn(steps)` lists those. `fitMove(steps, body)` fits a kept move to the drawings there are now, so a pose that was drawn since is used without anyone changing the move.
 
+### Eyes (schema v37)
+
+For a host that can draw what an agent has in front of it. It hands over every picture, about one a second, and only what deserves it is looked at.
+
+`see(agentId, cfg, { grey, place?, moving?, blocked? })` takes the picture at 32 x 24 in grey, so nothing here needs an image library or a model. It returns `{ look, why, novelty, change, at?, view }`:
+
+- `new`: a view they don't know, or knew and have been away from. Every time it comes back it counts for less, and it grows new again with time (days after one look, months after many).
+- `changed`: they stand still and something in front of them moved. `at` is where in the picture.
+- `blocked`: too close to something to see. The body should step back.
+- `familiar`: nothing to look at. This is most of the day and it costs nothing.
+- `moving: true` when they walked or turned since the last picture. The picture changing is then their own doing.
+- Two looks are at least five seconds apart (`lookEvery`). What was passed in a hurry stays new.
+
+When `look` is true the host shows the real picture to a model that can see, and hands what came of it to `keepSight(agentId, cfg, { view, what, felt?, picture?, place? })`. The picture stays with the host; `picture` is its name for it. `inFront` gives a turn that starts what is before their eyes, and how it was for them the last time. `sightsOf` lists what they remember seeing.
+
+`claimWake(..., { world: { saw: { id, what, picture? } } })` wakes them once for something worth their while (`world-saw:`), without waiting for the rest period, six times a day at most (an hour for agents in `unlimited`). The order carries `picture`: show them the picture itself, not only the words.
+
+`place` should be a number or a word that gives nothing away. A place they haven't been to should never reach the brain by this road.
+
+On `xanima-server`: `brain_wake {action: "see" | "sight_keep" | "sights"}`.
+
+## Schema v37 (additive)
+
+Three new tables: `inner_views` (views known by heart, 768 bytes each, 2,000 at most), `inner_eyes` (the last picture, one row) and `inner_sights` (what they saw and kept).
+
 ## Schema v36 (additive)
 
 One new table, `inner_moves`, and one new column, `inner_wakes.host`.
