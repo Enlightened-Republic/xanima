@@ -46,8 +46,9 @@ describe("brain_wake", () => {
       expect((await call(a, { action: "claim" })).wake).toBeNull();
       expect(await call(a, { action: "left_off", session: "s1", text: "The gate is half painted.", done: true })).toEqual({ saved: true });
       expect((await call(a, { action: "left_off", session: "s2", read: true, fresh: true, private: true })).text).toContain("The gate is half painted.");
-      expect((await call(a, { action: "left_off", session: "s2", read: true, fresh: true })).text).toBe(""); // nobody vouched for it
-      expect((await call(b, { action: "left_off", session: "s2", read: true, fresh: true, private: true })).text).toBe("");
+      expect((await call(a, { action: "left_off", session: "s2", read: true, fresh: true })).text).toMatch(/^\[What you just know\]\nIt's [^\n]+\.$/); // nobody vouched for it: only the time
+      expect((await call(b, { action: "left_off", session: "s2", read: true, fresh: true, private: true })).text).not.toContain("gate");
+      expect(await call(b, { action: "basics" })).toEqual({ text: "" });
       expect((await tool(h.url, a, "brain_inner", { action: "invite", who: "B", what: "Movies", hours: 2 })).text).toMatch(/Asked B/);
       const { messages } = await call(a, { action: "together_out" });
       expect(messages).toHaveLength(1);

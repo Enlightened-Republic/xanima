@@ -286,6 +286,37 @@ An agent's wakes, chats and heartbeats are separate sessions, and what it did in
 - **Only where the host says that nobody but the agent and its owner can hear.** Without `private: true` nothing is given: a session name can't show who is listening. A name that says it is a group, channel or direct chat gets nothing even then.
 - On `xanima-server`: `brain_wake {action: "left_off"}`, with `read: true` to get the block.
 
+### What they just know (no schema change)
+
+A person who wakes up knows roughly what time it is, where they are, how they feel, what they promised and what is in their pocket. Module `packages/core/src/inner-everyday.ts`. On with self-waking; `innerLife.everyday` (`true` / `false`) sets it by itself. No model call.
+
+`buildEveryday(agentId, cfg, { session, fresh, private: true, text, world })` returns the block for a turn that is starting, or "":
+
+```
+[What you just know]
+It's Sunday 27 December, 8:30 in the morning. It's been about 5 hours since you were last up.
+You're at the bench. Outside: getting light.
+Close by: Tripp (sitting).
+Tripp: we argue about birds; last time, about 2 days ago: he lent me his ladder.
+You said you'd fix the bell (to Cade), for today.
+You're holding a red record. You have 40 RC (+5 RC from Wren for the lamp).
+```
+
+- In a conversation that goes on, only a line that changed comes back. The time comes again after 15 minutes, and everything after half an hour of quiet.
+- `text` is what the turn is about: whoever and whatever is named in it comes to mind.
+- Without `private: true` there is only the time, the place and the weather.
+- What the brain knows by itself is always there: time, feelings, promises, people, and unread things `contact` was told about. The rest needs a world.
+- **`world.senses`**, all optional: `weather`, `near: [{ name, doing }]`, `awake`, `feels`, `holding`, `owns`, `money`, `lately`, `waiting: [{ what, n, from, says }]`, `news: [{ id, what }]`. Each is about this agent only. Someone it doesn't know has no `name`. Each news `id` is told once. What others wrote is shown as a quote.
+- **The map grows.** A place is known once they have been there, or were told: `learn(agentId, cfg, [{ kind: "place" | "thing", name, note }])`. `world.places` is never read here.
+- `brain_inner {action: "now"}` gives all of it, for when they stop and think.
+- `brainBasics(agentId, cfg)` is what a host should keep for when the brain can't be asked: who they are, where they were, with what, their people and their promises. For private conversations only.
+
+**Promises.** `saveLeftOff` also reads what was said (`inner-promises.ts`). A sentence in the agent's own words that says when, says "I promise", takes on what was asked or is for someone becomes a commitment. "I brought Tripp the record" closes it. At most two a turn. Commitments the agent wrote down itself are never closed this way.
+
+**Diary.** Heartbeat turns are left out of the conversation log. What an agent says it did in them is kept as one memory a day.
+
+On `xanima-server`: `brain_wake {action: "left_off", read: true, about, world}`, `{action: "basics"}` and `{action: "know", items}`.
+
 ### A body in a world (schema v36)
 
 For a host whose agents have a body somewhere: a game, a simulation, a robot. The world owns the body and everything that takes time. The brain decides, and only learns where the body is and what became of what it started. Nothing here moves anyone.

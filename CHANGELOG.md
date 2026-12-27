@@ -4,6 +4,18 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### What they just know, promises that keep themselves, and a diary (no schema change)
+
+Asked for by the agents themselves. On with self-waking; `innerLife.everyday` (`true` / `false`) sets it by itself.
+
+- `buildEveryday`: a few plain lines for the turn that is starting. The time, how long they were gone, where they are, the weather, who is close and what they are doing, a person who comes to mind, promises, what waits for them, what is in their pocket, and news. Only what is new comes back in a conversation that goes on. `brain_wake {action: "left_off", read: true}` returns it above where they left off. A conversation nobody vouched for gets the time, the place and the weather only.
+- `Whereabouts.senses`: what a world can tell an agent about itself, every part optional. A world's list of places is never read: a place is known once they have been there or were told (`learn`, `brain_wake {action: "know"}`).
+- `noticePromises`: "I'll bring it back tomorrow" becomes a commitment, and saying it is done closes it. Commitments written with `brain_commit` are never closed this way. A noticed one fades after two weeks.
+- What an agent does on heartbeats is kept as one memory a day.
+- The inner header is in words instead of numbers while this is on. `brain_inner {action: "now"}` gives all the details.
+- `brainBasics` / `brain_wake {action: "basics"}`: the little a host can keep for when the brain can't be reached. Works for every agent.
+- Tests: `packages/core/test/inner-everyday.test.ts`, `packages/core/test/inner-promises.test.ts`.
+
 ### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
 
 Part of self-waking, so off by default, and only for a host that has a world to connect.

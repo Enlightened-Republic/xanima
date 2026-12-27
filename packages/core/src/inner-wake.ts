@@ -31,6 +31,7 @@ import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
 import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
+import { brainBasics, buildEveryday, everydayOn, learn, noticeWorld, readSenses, type Senses } from "./inner-everyday.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -145,6 +146,8 @@ export interface Whereabouts {
   unfinished?: { id: string; what: string };
   /** Something they started that has come to its end since they last looked. */
   finished?: { id: string; what: string };
+  /** What the world can tell this agent about itself and its day (inner-everyday.ts). */
+  senses?: Senses;
 }
 export interface ClaimOptions {
   busyChats?: readonly string[];
@@ -166,6 +169,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
   const db = getDb(agentId);
   if (!innerHasTables(db)) return no("off");
   const c = selfWakeConfig(cfg);
+  if (opts.world && everydayOn(cfg, agentId)) noticeWorld(db, opts.world, now);
   const claim = db.transaction((): WakeClaim => {
     if (pauseRow(db).paused_at !== null) return no("paused");
     db.prepare("UPDATE inner_wakes SET status = 'lost', ended_at = ? WHERE status = 'started' AND at <= ?").run(now, now - LOST_MS);
@@ -455,7 +459,7 @@ export function formatWakeStatus(s: WakeStatus | null, now = Date.now()): string
   return L;
 }
 
-/** The host's side as one call returning JSON: claim | finish | contact | signal | left_off | together_out | together_sent | together_in | moves | move_keep | move_used | stop | start | status. Used by the brain service (`brain_wake`). */
+/** The host's side as one call returning JSON: claim | finish | contact | signal | left_off | basics | know | together_out | together_sent | together_in | moves | move_keep | move_used | stop | start | status. Used by the brain service (`brain_wake`). */
 export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, args: Record<string, unknown>, now = Date.now()): { text: string; isError?: boolean } {
   const ok = (v: unknown) => ({ text: JSON.stringify(v) });
   const err = (text: string) => ({ text, isError: true });
@@ -471,9 +475,16 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "signal": return ok({ matched: signalWake(agentId, cfg, s("event"), now) });
     case "left_off": {
       const session = s("session");
-      if (args["read"] === true) return ok({ text: buildLeftOff(agentId, cfg, { session, fresh: args["fresh"] === true, private: args["private"] === true }, now) });
+      if (args["read"] === true) {
+        const how = { session, fresh: args["fresh"] === true, private: args["private"] === true };
+        // First: it goes by when they were last up, and the block itself is what counts as being up.
+        const known = buildEveryday(agentId, cfg, { ...how, text: s("about"), ...whereabouts(args["world"]) }, now), left = buildLeftOff(agentId, cfg, how, now);
+        return ok({ text: [known, left].filter(Boolean).join("\n\n") });
+      }
       return ok({ saved: saveLeftOff(agentId, cfg, { session, text: s("text"), done: args["done"] === true }, now) });
     }
+    case "basics": return ok({ text: brainBasics(agentId, cfg, now) });
+    case "know": return ok({ learned: learn(agentId, cfg, args["items"], now) });
     case "together_out": return ok({ messages: takeOut(agentId, cfg) });
     case "together_sent": sentOut(agentId, cfg, Array.isArray(args["ids"]) ? args["ids"].map(String) : [], args["lost"] === true, now); return ok({ ok: true });
     case "together_in": return ok({ delivered: deliverIn(agentId, cfg, (args["message"] ?? null) as MeetIn, now) });
@@ -483,7 +494,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, stop, start or status");
+    default: return err("action must be claim, finish, contact, signal, left_off, know, together_out, together_sent, together_in, moves, move_keep, move_used, stop, start or status");
   }
 }
 
@@ -492,8 +503,8 @@ const thing = (v: unknown) => { const o = v as { id?: unknown; what?: unknown } 
 export function readWhereabouts(v: unknown): Whereabouts | undefined {
   const o = v as Record<string, unknown> | null | undefined;
   if (!o || typeof o !== "object" || typeof o["place"] !== "string") return undefined;
-  const unfinished = thing(o["unfinished"]), finished = thing(o["finished"]);
-  return { place: o["place"].slice(0, 100), moving: o["moving"] === true, places: Array.isArray(o["places"]) ? o["places"].filter((p): p is string => typeof p === "string").slice(0, 500) : [], ...(unfinished ? { unfinished } : {}), ...(finished ? { finished } : {}) };
+  const unfinished = thing(o["unfinished"]), finished = thing(o["finished"]), senses = readSenses(o["senses"]);
+  return { place: o["place"].slice(0, 100), moving: o["moving"] === true, places: Array.isArray(o["places"]) ? o["places"].filter((p): p is string => typeof p === "string").slice(0, 500) : [], ...(unfinished ? { unfinished } : {}), ...(finished ? { finished } : {}), ...(senses ? { senses } : {}) };
 }
 const whereabouts = (v: unknown) => { const world = readWhereabouts(v); return world ? { world } : {}; };
 const hostOf = (v: unknown) => { const h = v as { id?: unknown; run?: unknown } | null | undefined; return h && typeof h === "object" && typeof h.id === "string" && h.id && typeof h.run === "string" && h.run ? { host: { id: h.id.slice(0, 200), run: h.run.slice(0, 100) } } : {}; };

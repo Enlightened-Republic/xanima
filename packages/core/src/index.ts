@@ -342,6 +342,9 @@ export {
 export { sameEvent, parseEvery } from "./inner-notes.js";
 export { saveLeftOff, ownWords, buildLeftOff, leftOffOn } from "./inner-leftoff.js";
 export type { LeftOffInput, LeftOffRead } from "./inner-leftoff.js";
+export { brainBasics, buildEveryday, everydayDetails, everydayOn, learn, knownTo } from "./inner-everyday.js";
+export type { EverydayRead, Senses, Known } from "./inner-everyday.js";
+export { promisesIn, deedsIn, noticePromises, saidPromises } from "./inner-promises.js";
 export { contactConfig, CONTACT_KINDS, CONTACT_FROM } from "./inner-contact.js";
 export type { ContactAlert, ContactConfig, ContactKind, ContactFrom, WaitingContact } from "./inner-contact.js";
 export { checkMove, describeBody, fitMove, notDrawn, moveKey, MAX_MOVES } from "./inner-moves.js";

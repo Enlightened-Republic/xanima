@@ -24,6 +24,10 @@ import { latestTaskFrame } from "./task-frame.js";
 import { selfWakeOn, togetherOn } from "./inner-wake.js";
 import { openPlans } from "./inner-together.js";
 import { openNotes, noteLine } from "./inner-notes.js";
+import { everydayOn } from "./inner-everyday.js";
+import { deedsIn, noticePromises } from "./inner-promises.js";
+import { writeNode } from "./nodes.js";
+import { contactConfig } from "./inner-contact.js";
 import type { BrainConfig } from "./types.js";
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
@@ -81,6 +85,7 @@ export interface LeftOffInput { session: string; /** What they said, as far as t
 /** Call with `text` when there is a reply, and with `done: true` when the turn has ended well. Returns whether anything was kept. */
 export function saveLeftOff(agentId: string, cfg: Partial<BrainConfig>, input: LeftOffInput, now = Date.now()): boolean {
   const session = String(input.session ?? "").slice(0, 200);
+  if (session && input.text && everydayOn(cfg, agentId)) takeNote(agentId, cfg, session, input.text, now);
   if (!session || !leftOffOn(cfg, agentId)) return false;
   const db = getDb(agentId);
   if (!has(db)) return false;
@@ -94,6 +99,46 @@ export function saveLeftOff(agentId: string, cfg: Partial<BrainConfig>, input: L
   }
   if (input.done) kept = db.prepare("UPDATE inner_left_off SET done = 1 WHERE session_key = ?").run(session).changes > 0 || kept;
   return kept;
+}
+
+// ─── what keeps itself ───────────────────────────────────────────────────────
+
+const HEARTBEAT = /:heartbeat$/, SELF = /:xanima-self$/;
+/** Who heard it: the owner in their own chat, the others in a hangout, nobody when they were by themselves. */
+function hearer(db: Database.Database, session: string): string {
+  const out = /:xanima-together:([0-9a-f]{8})/.exec(session)?.[1];
+  if (out) {
+    const m = db.prepare("SELECT people FROM inner_meetups WHERE id LIKE ?").get(`${out}%`) as { people: string } | undefined;
+    try { return (JSON.parse(m?.people ?? "[]") as Array<{ name: string }>).map((p) => p.name).join(" and ").slice(0, 60) || "them"; } catch { return "them"; }
+  }
+  return HEARTBEAT.test(session) || SELF.test(session) ? "self" : shared(session) ? "them" : "user";
+}
+/** A turn has said something: what it promised stays with them, what it did is done, and a heartbeat is remembered too. */
+function takeNote(agentId: string, cfg: Partial<BrainConfig>, session: string, said: string, now: number): void {
+  const own = isSilentReplyText(said) ? "" : ownWords(said);
+  if (!own || nothingOwn(own)) return;
+  const db = getDb(agentId), to = hearer(db, session);
+  const asked = to === "self" ? undefined : (db.prepare("SELECT content FROM episodes WHERE session_id = ? AND role = 'user' AND created_at > ? AND created_at <= ? ORDER BY created_at DESC LIMIT 1").get(session, now - COLD, now) as { content: string } | undefined)?.content;
+  noticePromises(agentId, { text: own, to, ...(asked ? { asked } : {}) }, now);
+  // Heartbeat turns are left out of the conversation log as noise. What they did in one is no noise to them.
+  if (HEARTBEAT.test(session)) diary(db, agentId, deedsIn(own), now);
+}
+const DIARY = "inner:diary", DIARY_LINES = 20;
+/** One memory for each day, of what they did on their own. */
+function diary(db: Database.Database, agentId: string, deeds: string[], now: number): void {
+  if (!deeds.length) return;
+  const d = new Date(now), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const r = db.prepare("SELECT value FROM meta_kv WHERE key = ?").get(DIARY) as { value: string } | undefined;
+  const k = { day, node: "", lines: [] as string[] };
+  try { const was = JSON.parse(r?.value ?? "{}") as Partial<typeof k>; if (was.day === day) Object.assign(k, was); } catch { /* start the day over */ }
+  const lines = [...k.lines];
+  for (const x of deeds.slice(0, 3)) { const t = x.slice(0, 200); if (!lines.includes(t)) lines.push(t); }
+  if (lines.length === k.lines.length) return;
+  k.lines = lines.slice(-DIARY_LINES);
+  const label = `What I did on my own, ${day}`, content = k.lines.join(" ");
+  if (!k.node || !db.prepare("UPDATE nodes SET content = ?, embedding = NULL, updated_at = ? WHERE id = ? AND status = 'active'").run(content, Date.now(), k.node).changes)
+    k.node = writeNode(agentId, "episodic", label, content, { importance: 0.4, source: "inner:diary", sourceType: "self_observation", deduplicate: false });
+  db.prepare("INSERT OR REPLACE INTO meta_kv (key, value) VALUES (?, ?)").run(DIARY, JSON.stringify(k));
 }
 
 export interface LeftOffRead { session: string; /** The session starts with nothing in view. */ fresh?: boolean; /** Nobody but the agent and its owner can hear this conversation. Must be exactly true, or nothing is given. */ private?: boolean }
