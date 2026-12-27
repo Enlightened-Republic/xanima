@@ -22,7 +22,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { getDb } from "./db.js";
+import { getDb, migrateV38 } from "./db.js";
 import type { BrainConfig } from "./types.js";
 import { innerLifeEnabled, innerTickDb, innerSnapshot, innerHasTables, traitMods, NEED_SPECS, INNER_OFF, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
 import { durationWords } from "./inner-continuity.js";
@@ -440,6 +440,15 @@ export const sightsOf = (agentId: string, cfg: Partial<BrainConfig>, o: { about?
 export const lookFor = (agentId: string, cfg: Partial<BrainConfig>, about: string): Found | null => (selfWakeOn(cfg, agentId) ? lookForDb(getDb(agentId), about) : null);
 /** What is before their eyes, for the start of any turn. */
 export const inFront = (agentId: string, cfg: Partial<BrainConfig>, now = Date.now()): { text: string; picture: string | null } | null => (selfWakeOn(cfg, agentId) ? inFrontDb(getDb(agentId), now) : null);
+
+/**
+ * The same eyes on a small file of their own, for a host whose brain does not have schema v38 yet.
+ * Makes only the three tables of sight, and never opens a brain.
+ */
+export function sightBook(db: Database.Database): { see: (v: View, now?: number, o?: SeeOptions) => Glimpse; keep: (s: SightInput, now?: number) => { ok: boolean; id?: string; error?: string }; find: (about: string) => Found | null; inFront: (now?: number) => { text: string; picture: string | null } | null } {
+  migrateV38(db);
+  return { see: (v, now = Date.now(), o = {}) => seeDb(db, v, now, o), keep: (s, now = Date.now()) => keepSightDb(db, s, now), find: (about) => lookForDb(db, about), inFront: (now = Date.now()) => inFrontDb(db, now) };
+}
 
 export interface WakeStatus {
   on: boolean; paused: boolean; pausedReason: string | null; failures: number; unlimited: boolean; last24h: number; dailyMax: number | null;

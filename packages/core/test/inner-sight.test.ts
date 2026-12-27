@@ -1,5 +1,6 @@
+import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
-import { claimWake, dispatchWakeTool, finishWake, inFront, keepSight, lookFor, see, sightsOf, SIGHT_H, SIGHT_W } from "../src/index.js";
+import { claimWake, dispatchWakeTool, finishWake, inFront, keepSight, lookFor, see, sightBook, sightsOf, SIGHT_H, SIGHT_W } from "../src/index.js";
 import { closeDb } from "../src/db.js";
 
 const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -130,4 +131,13 @@ describe("over the brain service", () => {
     expect(JSON.parse(call({ action: "sights" }).text)).toMatchObject({ sights: [{ what: "A lamp." }], inFront: { text: "In front of you: A lamp." } });
     expect(call({ action: "see", view: { grey: [1] } }).text).toMatch(/768 numbers/);
   });
+});
+
+it("a book of their own for a brain that can't hold sights yet: the same answers, and nothing but the tables of sight", () => {
+  const db = new Database(":memory:"), b = sightBook(db), g = b.see({ grey: scene(1) }, T0);
+  expect(g).toMatchObject({ look: true, why: "new" });
+  expect(b.keep({ view: g.view, what: "A lamp.", things: [{ what: "a lamp", x: 0.2, y: 0.5 }], picture: "p1" }, T0)).toMatchObject({ ok: true });
+  expect(b.inFront(T0 + 1000)?.text).toBe("In front of you: A lamp."); expect(b.find("the lamp")).toMatchObject({ x: 0.2, picture: "p1" });
+  expect((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<{ name: string }>).map((t) => t.name)).toEqual(["inner_eyes", "inner_sights", "inner_views"]);
+  sightBook(db); db.close();
 });
