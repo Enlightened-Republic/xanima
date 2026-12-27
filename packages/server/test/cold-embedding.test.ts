@@ -1,5 +1,6 @@
 // The helper model that turns a query into a vector can take many seconds to load. The once-per-turn lookup
 // must not wait for it: the host gives up after a few seconds, and the turn then has no memories at all.
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -48,6 +49,11 @@ describe("a cold embedding model", () => {
       expect((JSON.parse(r.text) as { results: Array<{ label: string }> }).results.map((x) => x.label)).toContain("sourdough starter");
       expect(asked.some((a) => a.prompt === "sourdough starter" && a.keep_alive === "30m")).toBe(true);
       expect(finished).toBe(0);
+      // Its timings are in the audit log, never the text.
+      const slow = readFileSync(h.svc.audit.file, "utf8").split("\n").filter((l) => l.includes('"slow '));
+      expect(slow).toHaveLength(1);
+      expect(slow[0]).toMatch(/slow \d+ms: embedding \d+ms \(none\), search \d+ms, query 17 chars/);
+      expect(slow[0]).not.toContain("sourdough");
       await expect.poll(() => finished, { timeout: 4000 }).toBeGreaterThan(0); // not cancelled: the next lookup finds it loaded
     } finally { await h.stop(); }
   });

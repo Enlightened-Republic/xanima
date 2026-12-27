@@ -8,6 +8,8 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 - The once-per-turn lookup (`brain_query` with `inject: true`) waits 0.7 s for the query's embedding instead of 2 s, then searches by words. Loading the model carries on in the background, so the next lookup is quick. Explicit searches still wait 2 s.
 - Ollama is asked to keep the embedding model loaded for 30 minutes after each use, not 5. `XANIMA_EMBEDDING_KEEP_ALIVE` changes it.
+- Keyword search looks for each word once and for at most 32 of them: a long message is searched by its names (words with a capital), then its longest words. It used to look for every word, repeats included.
+- A once-per-turn lookup that takes half a second or longer leaves its timings in the audit log (embedding, search, length of the query), never the text.
 
 ### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
 
