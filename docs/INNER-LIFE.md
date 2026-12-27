@@ -177,8 +177,6 @@ Without this, a want shows up only when something else has already started a tur
 | `sameWantHours` | `6` | The same want stays quiet this long after it woke them, and twice as long after "let it pass". |
 | `quietMinutes` | `10` | Never in the middle of a conversation. |
 | `maxFailures` | `3` | Failed turns in a row before that agent stops waking itself. |
-
-**Habits.** Each act that worked leaves a trace, and so does what followed it. A row done on about three occasions holds together, so "go to the bench as usual" is all of it. What an agent sees brings back what it did with that before. Nobody writes habits: they come only from what this agent did, fade when it stops working or isn't done any more, and something never seen brings nothing to mind. Posting, building, selling and throwing away never join a row, so each of those is decided every time.
 | `pulseSeconds` | `60` | Read by the host: how often it asks. |
 
 `unlimited` lifts the daily cap, and the hourly limit on chats (see Contact). The rest period, the failure breaker and the stop switch apply to everyone.
@@ -302,6 +300,8 @@ For a host whose agents have a body somewhere: a game, a simulation, a robot. Th
 - **Killed hosts:** pass `host: { id, run }`, with a new `run` each start. Turns of an earlier run of the same `id` are over, and what they were for is due again.
 
 `finishWake` takes `did: true` when they did something in the world with that answer, and `unfinished: true` when a failed turn left something half done.
+
+**Habits.** Each act that worked leaves a trace, and so does what followed it. A row done on about three occasions holds together, so "go to the bench as usual" is all of it. What an agent sees brings back what it did with that before. Nobody writes habits: they come only from what this agent did, fade when it stops working or isn't done any more, and something never seen brings nothing to mind. Posting, building, selling and throwing away never join a row, so each of those is decided every time.
 
 **Moves they make up.** The host describes the body, `{ "left arm": { poses: ["up", "down"], turns: { lift: [-60, 180] } } }`. An agent describes a move in steps, `[{ "arms": "up", "for": 1.5 }]`. `checkMove(move, body)` returns the steps written out, or an error that says what the body can do. After the world has tried it, `keepMove` keeps it under its name, `movesOf` lists them and `usedMove` counts. A move holds body parts, ways to hold them and seconds, and nothing else. 200 moves each, 12 steps and 20 seconds a move.
 
