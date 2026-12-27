@@ -31,6 +31,7 @@ import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
 import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
+import { changeHabitsDb, habitsDb, practise, usedTool, type Habits, type Practice } from "./inner-habits.js";
 import { describeIntent, intentDb, keepIntentDb, type Intent } from "./inner-intent.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
@@ -436,6 +437,21 @@ export const intentOf = (agentId: string, cfg: Partial<BrainConfig>): Intent | n
 /** Remember how far it got, or with null forget it. */
 export const keepIntent = (agentId: string, cfg: Partial<BrainConfig>, it: Intent | null): boolean => selfWakeOn(cfg, agentId) && keepIntentDb(getDb(agentId), it);
 
+/** What they have got used to: acts, what follows what, and tools. null when self-waking is off. */
+export const habitsOf = (agentId: string, cfg: Partial<BrainConfig>): Habits | null => (selfWakeOn(cfg, agentId) ? habitsDb(getDb(agentId)) : null);
+/** They did something in the world, or it didn't work (`ok: false`, with the same id when it had begun). */
+export function practiseAct(agentId: string, cfg: Partial<BrainConfig>, p: Practice, now = Date.now()): boolean {
+  if (!selfWakeOn(cfg, agentId) || !p.id) return false;
+  changeHabitsDb(getDb(agentId), (h) => practise(h, p, now));
+  return true;
+}
+/** They used a tool. */
+export function practiseTool(agentId: string, cfg: Partial<BrainConfig>, name: string, now = Date.now()): boolean {
+  if (!selfWakeOn(cfg, agentId) || !/^\w{1,64}$/.test(name)) return false;
+  changeHabitsDb(getDb(agentId), (h) => usedTool(h, name, now));
+  return true;
+}
+
 // ─── read side ───────────────────────────────────────────────────────────────
 
 export interface WakeStatus {
@@ -475,7 +491,7 @@ export function formatWakeStatus(s: WakeStatus | null, now = Date.now()): string
   return L;
 }
 
-/** The host's side as one call returning JSON: claim | finish | contact | signal | left_off | together_out | together_sent | together_in | moves | move_keep | move_used | intent | intent_keep | stop | start | status. Used by the brain service (`brain_wake`). */
+/** The host's side as one call returning JSON: claim | finish | contact | signal | left_off | together_out | together_sent | together_in | moves | move_keep | move_used | intent | intent_keep | habits | practise | tool_used | stop | start | status. Used by the brain service (`brain_wake`). */
 export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, args: Record<string, unknown>, now = Date.now()): { text: string; isError?: boolean } {
   const ok = (v: unknown) => ({ text: JSON.stringify(v) });
   const err = (text: string) => ({ text, isError: true });
@@ -502,10 +518,13 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "move_used": return ok({ known: usedMove(agentId, cfg, s("name"), now) });
     case "intent": return ok({ intent: intentOf(agentId, cfg) });
     case "intent_keep": return ok({ ok: keepIntent(agentId, cfg, (args["intent"] ?? null) as Intent | null) });
+    case "habits": return ok({ habits: habitsOf(agentId, cfg) });
+    case "practise": { const p = (args["practice"] ?? {}) as Record<string, unknown>; return ok({ ok: practiseAct(agentId, cfg, { id: typeof p["id"] === "string" ? p["id"].slice(0, 310) : "", ok: p["ok"] === true, ...(typeof p["what"] === "string" ? { what: p["what"] } : {}) }, now) }); }
+    case "tool_used": return ok({ ok: practiseTool(agentId, cfg, s("name"), now) });
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, intent, intent_keep, stop, start or status");
+    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, intent, intent_keep, habits, practise, tool_used, stop, start or status");
   }
 }
 

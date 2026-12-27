@@ -4,6 +4,17 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Habits that grow from what an agent does (no schema change)
+
+Part of a body in a world, so off by default.
+
+- Each act that worked leaves a trace, and so does what followed it. Done on about three occasions, a row of acts holds together: `asUsual` gives the steps for "go to the bench as usual". `comesToMind` gives the rows that can start here and what the agent did before with the things it sees. Nothing is written beforehand, and a thing never seen brings nothing to mind.
+- Posting, building, selling, throwing away and the like never become part of a row: those are decided each time.
+- What stops working fades, and so does what isn't done any more. The more often something was done, the longer it stays.
+- `toolsInHand`: the tools an agent keeps using, for a host that wants to keep those in view.
+- `habitsOf` / `practiseAct` / `practiseTool`, and `brain_wake {action: "habits" | "practise" | "tool_used"}`. Module `inner-habits.ts`, one row in `meta_kv`.
+- Tests: `packages/core/test/inner-habits.test.ts`.
+
 ### Decide once, and it happens (no schema change)
 
 Part of a body in a world, so off by default.
