@@ -151,7 +151,7 @@ export const SERVICE_TOOLS = [
     name: WAKE_TOOL,
     description: "Plugin plumbing for self-waking (innerLife.selfWake, off by default): claim asks whether anything in your private brain is strong enough to wake for and returns the wake with its prompt, or why not; finish reports how that turn went (wake_id, ok, text or error); contact says the agent has something unread (a text, a group chat, an @, a wall post: only what kind and from whom in general, never the message), so the next claim wakes it (innerLife.selfWake.contact, off by default); signal says something happened that a \"wake me when\" note may wait for; left_off keeps the end of a turn (session, text, then done) and gives it back at the next one (read); together_out / together_sent / together_in carry plans and what is said in a hangout from one agent's brain to another's; moves / move_keep / move_used list, keep and count the moves the agent made up for its body in a world; intent / intent_keep read and keep what the agent set out to do there and how far it got; habits / practise / tool_used read what the agent has got used to and count what it does there and which tools it uses; say does a small verb in plain words (\"remind me in an hour to ...\", \"invite Wren to ...\", \"say yes to Wren\") and answers null when it is none of those; stop / start is this agent's switch; status lists the last wakes. JSON. Needs the write scope.",
     inputSchema: { type: "object" as const, properties: {
-      action: { type: "string", enum: ["claim", "finish", "contact", "signal", "left_off", "together_out", "together_sent", "together_in", "moves", "move_keep", "move_used", "intent", "intent_keep", "habits", "practise", "tool_used", "say", "stop", "start", "status"] },
+      action: { type: "string", enum: ["claim", "finish", "contact", "signal", "left_off", "together_out", "together_sent", "together_in", "moves", "move_keep", "move_drop", "move_used", "intent", "intent_keep", "habits", "practise", "tool_used", "say", "stop", "start", "status"] },
       wake_id: { type: "string", description: "finish: the id claim returned." },
       ok: { type: "boolean", description: "finish: the turn completed." },
       text: { type: "string", description: "finish: the agent's reply (read only to tell acting from letting it pass). left_off: what it said. say: the plain words." },
@@ -179,7 +179,7 @@ export const SERVICE_TOOLS = [
       host: { type: "object", description: "claim: { id, run } of the host. Turns of an earlier run of the same host are over." },
       did: { type: "boolean", description: "finish: they did something in the world with this answer." },
       unfinished: { type: "boolean", description: "finish, with ok false: something is half done in the world, so ask them again soon." },
-      name: { type: "string", description: "move_keep / move_used: the move." },
+      name: { type: "string", description: "move_keep / move_drop / move_used: the move." },
       like: { type: "string", description: "move_keep: what it is meant to look like, in the agent's words." },
       steps: { type: "array", items: { type: "object" }, description: "move_keep: the steps, as the host's check returned them." },
     }, required: ["action"] },

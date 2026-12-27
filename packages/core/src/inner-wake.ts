@@ -31,7 +31,7 @@ import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, askedDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
 import { readVerb } from "./inner-verbs.js";
-import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
+import { movesDb, keepMoveDb, dropMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { changeHabitsDb, habitsDb, practise, usedTool, type Habits, type Practice } from "./inner-habits.js";
 import { describeIntent, intentDb, keepIntentDb, type Intent } from "./inner-intent.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
@@ -443,6 +443,7 @@ export function keepMove(agentId: string, cfg: Partial<BrainConfig>, m: { name: 
   return selfWakeOn(cfg, agentId) ? keepMoveDb(getDb(agentId), m, now) : { ok: false, error: SELF_WAKE_OFF };
 }
 /** They did it again. False when they have no move by that name. */
+export const dropMove = (agentId: string, cfg: Partial<BrainConfig>, name: string): boolean => selfWakeOn(cfg, agentId) && dropMoveDb(getDb(agentId), name);
 export const usedMove = (agentId: string, cfg: Partial<BrainConfig>, name: string, now = Date.now()): boolean => selfWakeOn(cfg, agentId) && usedMoveDb(getDb(agentId), name, now);
 
 /** What they have set out to do in the world, step by step. null when there is nothing. */
@@ -528,6 +529,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "together_in": return ok({ delivered: deliverIn(agentId, cfg, (args["message"] ?? null) as MeetIn, now) });
     case "moves": return ok({ moves: movesOf(agentId, cfg) });
     case "move_keep": return ok(keepMove(agentId, cfg, { name: s("name"), like: s("like"), steps: stepsOf(args["steps"]) }, now));
+    case "move_drop": return ok({ known: dropMove(agentId, cfg, s("name")) });
     case "move_used": return ok({ known: usedMove(agentId, cfg, s("name"), now) });
     case "intent": return ok({ intent: intentOf(agentId, cfg) });
     case "intent_keep": return ok({ ok: keepIntent(agentId, cfg, (args["intent"] ?? null) as Intent | null) });
@@ -538,7 +540,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_used, intent, intent_keep, habits, practise, tool_used, say, stop, start or status");
+    default: return err("action must be claim, finish, contact, signal, left_off, together_out, together_sent, together_in, moves, move_keep, move_drop, move_used, intent, intent_keep, habits, practise, tool_used, say, stop, start or status");
   }
 }
 

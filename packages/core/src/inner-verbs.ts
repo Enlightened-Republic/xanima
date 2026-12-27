@@ -110,5 +110,5 @@ export function readVerb(text: string, now = Date.now()): Verb | null {
     return { do: "invite", ask: { who, what: at || !spot ? what : `meet at ${what}`, ...(place ? { place } : {}), ...(when?.at ? { at: when.at } : {}) }, when: when?.text ?? "now" };
   }
   const a = /^(?:say|answer) (yes|no) to (.+?)(?:['’]s? (?:invite|invitation))?(?:\s*[:;,]\s*(.+))?$/i.exec(t);
-  return a ? { do: "answer", yes: a[1]!.toLowerCase() === "yes", who: a[2]!.trim(), ...(a[3] ? { note: a[3] } : {}) } : null;
+  return a ? { do: "answer", yes: a[1]!.toLowerCase() === "yes", who: a[2]!.trim(), ...(a[3] ? { note: a[3].replace(/^["“]|["”]$/g, "") } : {}) } : null;
 }

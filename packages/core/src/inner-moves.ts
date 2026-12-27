@@ -144,4 +144,6 @@ export function keepMoveDb(db: Database.Database, m: { name: string; like: strin
     return { ok: true };
   }).immediate();
 }
+/** They don't want it any more. False when there was none by that name. */
+export const dropMoveDb = (db: Database.Database, name: string): boolean => db.prepare("DELETE FROM inner_moves WHERE key = ?").run(moveKey(name)).changes > 0;
 export const usedMoveDb = (db: Database.Database, name: string, now: number): boolean => db.prepare("UPDATE inner_moves SET uses = uses + 1, last_at = ? WHERE key = ?").run(now, moveKey(name)).changes > 0;

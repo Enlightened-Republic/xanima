@@ -30,7 +30,9 @@ export interface Intent {
   end?: { id: string; ok: boolean; why?: string };
 }
 export const MAX_INTENT_STEPS = 5;
-const KEY = "inner:intent", MAX_ACT = 300;
+/** One step. Long enough for what they say or write in it. */
+export const MAX_ACT = 1200;
+const KEY = "inner:intent";
 
 /** The id of the step it is at. */
 export const intentStep = (it: Pick<Intent, "id" | "at">): string => (it.at ? `${it.id}:${it.at}` : it.id);
