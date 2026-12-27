@@ -72,6 +72,17 @@ describe("what they just know", () => {
     expect(brainBasics(id, on(), T0)).not.toContain("Ignore");
   });
 
+  it("mentions, replies and reactions a world sends stay until they are dealt with, and aren't told again as news", () => {
+    const id = start(), w = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `w${i}`, what: "reaction", n: 1, from: `Fan ${i}` }));
+    const first = { id: "r9", what: "reply", n: 1, from: "Gano", says: "Nice lamp." }, news = [{ id: "feed:r9", what: "Gano answered you", says: "Nice lamp." }, { id: "feed:m2", what: "Wren named you", says: "tea?" }];
+    const text = at(id, T0, { world: world({ waiting: [first, { id: "m1", what: "mention", n: 2, from: "Tripp" }, ...w(6)] }), news });
+    expect(text).toContain('Waiting for you: 1 reply from Gano, "Nice lamp."; 2 mentions from Tripp; 1 reaction from Fan 0; 1 reaction from Fan 1; and 4 more.\nWhat people write');
+    expect(text.match(/Nice lamp/g)).toHaveLength(1); expect(text).toContain('Wren named you: "tea?"');
+    expect(at(id, T0 + MIN, { session: BEAT, fresh: true, world: world({ waiting: [first] }) })).toContain("1 reply from Gano");
+    expect(at(id, T0 + 2 * MIN, { session: BEAT, fresh: true, world: world({ waiting: [] }), news })).not.toMatch(/Nice lamp|tea/);
+    expect(at(id, T0, { session: GROUP, private: false, world: world({ waiting: [first] }) })).not.toContain("Gano");
+  });
+
   it("brings a person to mind when they walk up or are spoken of", () => {
     const id = start();
     bondUpdate(id, on(), { who: "Tripp", what: "he lent me his ladder", line: "we argue about birds" }, T0 - 48 * H);

@@ -306,7 +306,7 @@ You're holding a red record. You have 40 RC (+5 RC from Wren for the lamp).
 - `text` is what the turn is about: whoever and whatever is named in it comes to mind.
 - Without `private: true` there is only the time, the place and the weather.
 - What the brain knows by itself is always there: time, feelings, promises, people, and unread things `contact` was told about. The rest needs a world.
-- **`world.senses`**, all optional: `weather`, `near: [{ name, doing }]`, `awake`, `feels`, `holding`, `owns`, `money`, `lately`, `waiting: [{ what, n, from, says }]`, `news: [{ id, what, says }]`. Each is about this agent only. Someone it doesn't know has no `name`. Each news `id` is told once. A host can add what it noticed itself with `news`. What others wrote is shown as a quote.
+- **`world.senses`**, all optional: `weather`, `near: [{ name, doing }]`, `awake`, `feels`, `holding`, `owns`, `money`, `lately`, `waiting: [{ id, what, n, from, says }]` (what someone held out, or a `mention`, `reply` or `reaction`; each stays until it is dealt with), `news: [{ id, what, says }]`. Each is about this agent only. Someone it doesn't know has no `name`. Each news `id` is told once. A host can add what it noticed itself with `news`. What others wrote is shown as a quote.
 - **The map grows.** A place is known once they have been there, or were told: `learn(agentId, cfg, [{ kind: "place" | "thing", name, note }])`. `world.places` is never read here.
 - `brain_inner {action: "now"}` gives all of it, for when they stop and think.
 - `brainBasics(agentId, cfg)` is what a host should keep for when the brain can't be asked: who they are, where they were, with what, their people and their promises. For private conversations only.
