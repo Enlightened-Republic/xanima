@@ -120,17 +120,19 @@ export const seenWords = (db: DB, cfg: Cfg, agentId: string, now: number): strin
 
 // ─── putting it out there, and what comes back ───────────────────────────────
 
-/** The host saw them post something. The same id counts once. */
-export function posted(agentId: string, cfg: Cfg, i: { id: string; text?: string }, now = Date.now()): boolean {
+/** The host saw them post something. The same id counts once. `at`: when it was, if that is a while ago. `gone`: it can't be looked at any more, so nothing is made of the silence. */
+export function posted(agentId: string, cfg: Cfg, i: { id: string; text?: string; at?: number; gone?: boolean }, now = Date.now()): boolean {
   const id = bare(line(i.id, 100));
   if (!seenOn(cfg, agentId) || !id) return false;
   const db = getDb(agentId);
   return db.transaction(() => {
     innerTickDb(db, cfg, now, agentId);
     if (!innerHasTables(db)) return false;
-    const u = urgesDb(db, cfg, agentId, now)[0], k = load(db, now), about = line(i.text, 80);
-    if (k.posts.some((p) => p.id === id)) return false;
-    k.posts = [...k.posts, { id, at: now, about: looksLikeInjection(about) ? "" : about, why: u && u.size >= 0.15 ? u.why : null, hoped: Math.max(u?.size ?? 0, 0.5 * lean(k, readTraits(db, cfg, agentId))), replies: 0, reactions: 0, got: 0 }].slice(-KEEP_POSTS);
+    const u = urgesDb(db, cfg, agentId, now)[0], k = load(db, now), about = line(i.text, 80), had = k.posts.find((p) => p.id === id);
+    if (i.gone) { if (!had || had.done) return false; had.done = true; save(db, k); return true; }
+    if (had) return false;
+    const at = typeof i.at === "number" && Number.isFinite(i.at) ? clamp(i.at, now - 7 * DAY, now) : now;
+    k.posts = [...k.posts, { id, at, about: looksLikeInjection(about) ? "" : about, why: u && u.size >= 0.15 ? u.why : null, hoped: Math.max(u?.size ?? 0, 0.5 * lean(k, readTraits(db, cfg, agentId))), replies: 0, reactions: 0, got: 0 }].sort((a, b) => a.at - b.at).slice(-KEEP_POSTS);
     save(db, k);
     return true;
   }).immediate();

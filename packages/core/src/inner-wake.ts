@@ -544,7 +544,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "contact": return ok({ recorded: recordContact(agentId, cfg, { kind: s("kind"), from: s("from"), chat: s("chat"), count: args["count"], ...(args["messages"] === undefined ? {} : { messages: args["messages"] }) } as ContactAlert, now) });
     case "talk": return ok({ noticed: noticeTalk(agentId, cfg, { who: s("who"), ...(s("they") ? { they: s("they") } : {}), ...(s("me") ? { me: s("me") } : {}), ...(s("id") ? { id: s("id") } : {}) }, now) });
     case "felt": return ok({ felt: feltMoment(agentId, cfg, { who: s("who"), what: s("kind") as Moment, ...(s("id") ? { id: s("id") } : {}) }, now) });
-    case "posted": return ok({ noticed: posted(agentId, cfg, { id: s("id"), text: s("text") }, now) });
+    case "posted": return ok({ noticed: posted(agentId, cfg, { id: s("id"), text: s("text"), ...(typeof args["at"] === "number" ? { at: args["at"] } : {}), gone: args["gone"] === true }, now) });
     case "finish": {
       if (typeof args["ok"] !== "boolean") return err("ok (true or false) is required");
       const r = finishWake(agentId, cfg, s("wake_id"), { ok: args["ok"], text: s("text"), ...(s("error") ? { error: s("error") } : {}), interrupted: args["interrupted"] === true, did: args["did"] === true, unfinished: args["unfinished"] === true }, now);

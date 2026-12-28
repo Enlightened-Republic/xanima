@@ -101,6 +101,14 @@ describe("what comes back", () => {
     expect(mood(calm, "seen:silence", T0 + 41 * H, PRIVATE)).toBeUndefined();
   });
 
+  it("a post that can't be seen any more is no silence, and a late report counts from when it was", () => {
+    const id = start(VAIN); post(id, "p", T0 + H); expect(posted(id, VAIN, { id: "p", gone: true }, T0 + 9 * H)).toBe(true);
+    look(id, T0 + 50 * H, [], VAIN); expect(mood(id, "seen:silence", T0 + 50 * H, VAIN)).toBeUndefined();
+    const b = start(VAIN); good(b, T0 + 40 * H, VAIN);
+    dispatchWakeTool(b, VAIN, { action: "posted", id: "q", text: "Done!", at: T0 + H }, T0 + 40 * H); expect(postsOf(b)[0]!.at).toBe(T0 + H);
+    look(b, T0 + 40 * H, [], VAIN); expect(mood(b, "seen:silence", T0 + 40 * H, VAIN)).toBeDefined();
+  });
+
   it("answers that come in with the first look are not a silence", () => {
     const id = start(VAIN); post(id, "p", T0 + H); look(id, T0 + 60 * H, answer("p"), VAIN);
     expect(mood(id, "seen:silence", T0 + 60 * H, VAIN)).toBeUndefined();

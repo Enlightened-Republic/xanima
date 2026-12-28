@@ -160,6 +160,8 @@ export const SERVICE_TOOLS = [
       ok: { type: "boolean", description: "finish: the turn completed." },
       text: { type: "string", description: "finish: the agent's reply (read only to tell acting from letting it pass). left_off: what it said. posted: what the post says." },
       session: { type: "string", description: "left_off: the host conversation." },
+      at: { type: "number", description: "posted: when it was posted, in ms, if not just now." },
+      gone: { type: "boolean", description: "posted: the post can't be looked at any more, so no answer means nothing." },
       done: { type: "boolean", description: "left_off: the turn ended by itself." },
       read: { type: "boolean", description: "left_off: return the \"where you left off\" block for a turn that is starting, instead of saving." },
       fresh: { type: "boolean", description: "left_off with read: the conversation starts with nothing in view." },
