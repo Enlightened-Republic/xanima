@@ -1,0 +1,4 @@
+cb1fb168e7ea28798f5b8b6cb83f336a9ad6c58df451d754100a5bfa2e9f837f  xanima-server-cli.js
+58643c72f0e1093776641eaa9879b03706d87c58eb98c7cd9f4f46f2d578c7d1  copy-check/copy-check.mjs
+433f931b12aa776c33f91f5fb7e439c6dbcca71323ba03808cafbab116cce6da  copy-check/worker-new.mjs
+e3160b25b97471e524a7ecf118724faa9c5084eb0964836be905b37853b87319  copy-check/worker-old.mjs
