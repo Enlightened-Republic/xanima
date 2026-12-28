@@ -4,6 +4,11 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### The next thing (no schema change)
+
+- With a body in a world, somebody who wants for nothing thinks of the next thing after about `innerLife.selfWake.idleMinutes` (default 90, 0 is never) of nothing going on, between 7 and 23 o'clock. Before this, a content agent stood in one place for six hours. Letting it pass doubles the wait. It counts toward `dailyMax`.
+- Tests: `packages/core/test/inner-idle.test.ts`.
+
 ### What they do does something to them (no schema change)
 
 - An act in a world that worked, and that counted as a new one, closes a part of what is missing in their needs and leaves a small mood: making something, playing, giving, resting, going out. A place never seen or a thing never tried inspires; what is a habit does less. Nothing to file for it.

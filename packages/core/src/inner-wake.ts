@@ -76,6 +76,8 @@ export interface SelfWakeConfig {
   hangoutTurns?: number;
   /** Wakes in an hour because someone spoke to them in a world (inner-heard.ts). What comes after that waits. Default 40. */
   talksPerHour?: number;
+  /** With a body in a world: minutes of nothing going on before they think of the next thing, by day. 0 is never. Counts toward `dailyMax`. Default 90. */
+  idleMinutes?: number;
   /** Read by the host: a world these agents have a body in. Off by default. See docs/INNER-LIFE.md. */
   world?: WorldConfig;
 }
@@ -101,6 +103,7 @@ export function selfWakeConfig(cfg: Partial<BrainConfig> | undefined): ResolvedS
     together: o.together !== false,
     hangoutTurns: Math.floor(numOr(o.hangoutTurns, 20, 1, 1000)),
     talksPerHour: Math.floor(numOr(o.talksPerHour, 40, 0, 1000)),
+    idleMinutes: numOr(o.idleMinutes, 90, 0, 1440),
   };
 }
 export function selfWakeOn(cfg: Partial<BrainConfig> | undefined, agentId: string): boolean {
@@ -245,8 +248,9 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     const s = innerSnapshot(agentId, cfg, now);
     if (!s) return no("off");
     const pick = strongest(db, agentId, cfg, c, s, last?.at ?? 0, now);
-    if (!pick) return no("nothing_strong_enough");
-    return start(pick);
+    if (pick) return start(pick);
+    const next = c.idleMinutes && world && !world.moving ? whatNow(db, agentId, world, c.idleMinutes, Math.max(talk ?? 0, last?.ended_at ?? last?.at ?? 0), now) : null;
+    return next ? start(next) : no("nothing_strong_enough");
   }).immediate();
   const out = c.together ? outCount(db) : 0;
   return out ? { ...claim, out } : claim;
@@ -289,6 +293,22 @@ function cameToItsEnd(db: Database.Database, world: Whereabouts | undefined, out
     : db.prepare("SELECT 1 FROM inner_wakes WHERE (key = ? AND status NOT IN ('failed', 'lost')) OR (key LIKE 'world-done:%' AND COALESCE(ended_at, at) > ?)").get(key, now - OVER_AGAIN)) return null;
   const what = oneLine(over.what, 1000);
   return { kind: "world", key, reason: oneLine(what, 200), urge: 1, line: 0, prompt: `${what} ${out ? "" : "Nobody asked you for anything. "}What now? You can go on with what you had in mind, do something else, or let it be. If you let it pass, say so.`, chats: [], ...(out ? { session: sessionOf(out) } : {}) };
+}
+/** The hours in which somebody with nothing going on gets up to something. */
+const UP_FROM = 7, UP_TO = 23, LATE = 21;
+/**
+ * They have a body somewhere, nothing is wrong and nothing is going on. Nobody stands on a hill for
+ * six hours because they are content: after a while they do the next thing, or go home when it's late.
+ * Letting it pass makes the next one wait twice as long.
+ */
+function whatNow(db: Database.Database, agentId: string, world: Whereabouts, minutes: number, since: number, now: number): Pick | null {
+  const hour = new Date(now).getHours();
+  if (!since || hour < UP_FROM || hour >= UP_TO) return null;
+  const was = db.prepare("SELECT status FROM inner_wakes WHERE key LIKE 'world-idle:%' ORDER BY at DESC, rowid DESC LIMIT 1").get() as { status: string } | undefined;
+  const steady = createHash("sha256").update(`${agentId}\n${since}`).digest().readUInt32BE(0) / 0xffffffff; // not everybody at the same minute
+  if (now - since < minutes * MIN * (was?.status === "passed" ? 2 : 1) * (0.8 + 0.4 * steady)) return null;
+  const today = new Date(since).toDateString() === new Date(now).toDateString(), at = oneLine(world.place, 80);
+  return { kind: "world", key: `world-idle:${now}`, reason: "nothing going on", urge: 1, line: 0, prompt: `${today ? `Nothing has happened for ${durationWords(now - since)}.` : "A new day."}${at ? ` You're ${today ? "still " : ""}at ${at}.` : ""} ${hour >= LATE ? "It's getting late. " : ""}What do you feel like now? ${CLOSE}` };
 }
 /** Someone reached out (see inner-contact.ts). True when it is news to this agent. */
 export function recordContact(agentId: string, cfg: Partial<BrainConfig>, alert: ContactAlert, now = Date.now()): boolean {

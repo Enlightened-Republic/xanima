@@ -324,6 +324,10 @@ Nobody is given a hobby, a favourite dish or a thing they can't stand. It comes 
 
 At most 200 things are kept, in `meta_kv` (`inner:tastes`), which a brain reset clears.
 
+## The next thing (with self-waking and a world)
+
+Needs wake somebody when something is missing. Somebody content would then do nothing at all, so with a body in a world they are also asked what they feel like after `selfWake.idleMinutes` (default 90, a little different each time) of nothing going on, between 7 and 23 o'clock. When it's late it says so, and the first of a morning is "A new day". Letting it pass is fine and makes the next one wait twice as long. These count toward `dailyMax`. Without a world nothing changes.
+
 ## What doing something does to them (with self-waking and a world)
 
 An act that worked is felt at once, without `brain_inner`. Each one closes a share of what is **missing** in a need, so the first good thing after a dull day does the most and nobody gets happier without end.
