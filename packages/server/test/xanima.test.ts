@@ -37,6 +37,17 @@ async function cli(args: string[], env: Record<string, string> = cleanEnv()) {
 }
 
 describe("belief tools on the service", () => {
+  it("brain_supersede keeps where the new version came from", async () => {
+    const h = await startService();
+    try {
+      const tok = h.mint("fern", ["read", "write"]);
+      const id = nodeIdFrom((await tool(h.url, tok, "brain_write", { type: "semantic", label: "Pond", content: "The pond is behind the mill", source_type: "self_observation" })).text);
+      const newId = /new node (\S+)/.exec((await tool(h.url, tok, "brain_supersede", { old_node_id: id, new_content: "The pond is behind the church", source_type: "tool" })).text)![1]!;
+      const hits = JSON.parse((await tool(h.url, tok, "brain_query", { query: "pond", format: "json", scope: "private" })).text).results;
+      expect(hits.find((r: { id: string }) => r.id === newId)).toMatchObject({ source_type: "tool" });
+    } finally { await h.stop(); }
+  });
+
   it("write metadata, JSON belief fields, supersede with reason, retract, as_of, brain_status", async () => {
     const h = await startService();
     try {

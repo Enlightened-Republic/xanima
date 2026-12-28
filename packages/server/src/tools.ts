@@ -810,6 +810,7 @@ export async function callTool(ctx: ToolContext, name: string, rawArgs: Record<s
         const conf = parseConfidence(args["confidence"]);
         if (args["confidence"] !== undefined && args["confidence"] !== null && args["confidence"] !== "" && !conf) return err("confidence must be low|medium|high|certain or a number 0–1");
         const sst = typeof args["source_type"] === "string" ? args["source_type"] : null;
+        const told = parseBeliefArgs({ source_type: sst }); // the new version says where it came from, as brain_write does
         const sgate = t.brain === SHARED_BRAIN ? null : await ctx.brains.write(t.brain, () => {
           const o = getNode(t.brain, old_node_id);
           return o ? gateWrite(t.brain, { op: "supersede", oldNodeId: o.id, oldType: o.type, oldLabel: o.label, newContent: new_content, newLabel: new_label, reason, writer: p.agentId, source: WRITE_SOURCE }, { sourceType: sst, config: cfg }) : null;
@@ -820,6 +821,7 @@ export async function callTool(ctx: ToolContext, name: string, rawArgs: Record<s
           const r = supersedeNode(t.brain, old_node_id, new_content, {
             newLabel: new_label, reason, source: WRITE_SOURCE, writerAgentId: p.agentId,
             ...(conf ? { confidence: conf.score } : {}),
+            ...("sourceType" in told && told.sourceType ? { sourceType: told.sourceType } : {}),
           });
           if (!r.ok) return { error: `${r.error} in the ${label(ctx, t.brain)} brain` };
           queueEmbedding(t.brain, r.newId!);
