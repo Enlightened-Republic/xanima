@@ -822,7 +822,7 @@ export async function autoLinkNode(
 }
 
 // ── Reconsolidation trigger ────────────────────────────────────────────────────
-// ZenBrain-inspired prediction-error gating: when a new semantic/episodic/pattern
+// ZenBrain-inspired prediction-error gating: when a new semantic/pattern
 // node is highly similar (>0.85 cosine) to an existing *stable* node, it signals
 // that the old memory may be outdated. The old trace is destabilized:
 //  - `supersedes` edge marks the new trace as the current version
@@ -830,6 +830,10 @@ export async function autoLinkNode(
 //  - is_consolidated reset to 0 (kicked back to hippocampal fast-store)
 // Threshold 0.85 is above the `associates` threshold (0.75) to avoid false
 // reconsolidations on merely-related content.
+//
+// Facts and patterns only. An episodic node is something that happened: the ferry on
+// Tuesday reads almost like the ferry on Monday, and is no newer version of it. Those
+// stay as they are, linked by autoLinkNode.
 function checkReconsolidation(
   agentId: string,
   nodeId: string,
@@ -840,7 +844,7 @@ function checkReconsolidation(
   const newNode = db.prepare(
     "SELECT type FROM nodes WHERE id = ?",
   ).get(nodeId) as { type: string } | null;
-  if (!newNode || !["semantic", "episodic", "pattern"].includes(newNode.type)) return;
+  if (!newNode || !["semantic", "pattern"].includes(newNode.type)) return;
 
   const similar = vectorSearchNodes(agentId, vec, 8);
   let reconsolidated = 0;
@@ -848,7 +852,7 @@ function checkReconsolidation(
   for (const other of similar) {
     if (other.id === nodeId) continue;
     if (!other.embedding) continue;
-    if (!["semantic", "episodic", "pattern"].includes(other.type)) continue;
+    if (!["semantic", "pattern"].includes(other.type)) continue;
 
     const otherVec = bufferToFloat32(other.embedding);
     const sim = cosineSimilarity(vec, otherVec);

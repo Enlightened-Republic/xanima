@@ -469,3 +469,36 @@ describe("fetchEmbedding — caller AbortSignal", () => {
     expect(passedSignal!.aborted).toBe(true);
   });
 });
+
+describe("a new memory that is much like an old one", () => {
+  const cfg = { ...DEFAULT_CONFIG, embeddingModel: "ollama/test" };
+  const ALIKE = 0.88; // over the 0.85 at which a newer memory may replace an older one
+  /** A settled memory, then a new one that is ALIKE it. How each stands afterwards. */
+  async function newAfterOld(oldType: "semantic" | "episodic", newType: "semantic" | "episodic") {
+    clearEmbeddingQueues();
+    const vec = (x: number) => { const v = new Array<number>(EXPECTED_VEC_DIM).fill(0); v[0] = x; v[1] = Math.sqrt(1 - x * x); return v; };
+    vi.stubGlobal("fetch", vi.fn(async (_u: unknown, init: { body: string }) => new Response(JSON.stringify({ embedding: vec(init.body.includes("Tuesday") ? ALIKE : 1) }), { status: 200 })));
+    const id = fresh(), db = getDb(id);
+    const old = writeNode(id, oldType, "ferry on Monday", "Took the ferry on Monday, 14 people aboard", { deduplicate: false });
+    queueEmbedding(id, old);
+    await drainEmbeddingQueue(id, cfg);
+    db.prepare("UPDATE nodes SET stability = 30, is_consolidated = 1 WHERE id = ?").run(old);
+    const newer = writeNode(id, newType, "ferry on Tuesday", "Took the ferry on Tuesday, 9 people aboard", { deduplicate: false });
+    queueEmbedding(id, newer);
+    await drainEmbeddingQueue(id, cfg);
+    const row = (n: string) => db.prepare("SELECT status, valid_until, embedding IS NOT NULL AS embedded FROM nodes WHERE id = ?").get(n);
+    const r = { old: row(old), newer: row(newer), replaced: (db.prepare("SELECT COUNT(*) AS n FROM edges WHERE type = 'supersedes'").get() as { n: number }).n };
+    closeDb(id);
+    return r;
+  }
+  const current = { status: "active", valid_until: null, embedded: 1 };
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([["episodic", "episodic"], ["episodic", "semantic"], ["semantic", "episodic"]] as const)("something that happened is not a newer version of anything: old %s, new %s, both stay", async (was, is) => {
+    expect(await newAfterOld(was, is)).toEqual({ old: current, newer: current, replaced: 0 });
+  });
+
+  it("a fact still gives way to a newer version of itself", async () => {
+    expect(await newAfterOld("semantic", "semantic")).toMatchObject({ old: { status: "superseded" }, newer: current, replaced: 1 });
+  });
+});

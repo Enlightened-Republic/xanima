@@ -4,6 +4,12 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Events no longer replace each other for reading alike
+
+- A new memory that is much like a settled older one marked that one superseded, also when both were things that happened. Two evenings of the same kind are not two versions of one, so this check now covers facts and patterns only. Events are linked instead.
+- It showed once memories from before had their embedding (below): the check could see them for the first time.
+- `xanima-server restore-events --agent <id> --since <time>` brings back events that were replaced this way. Nothing had been deleted.
+
 ### A cold embedding model no longer costs a turn its memories
 
 - The once-per-turn lookup (`brain_query` with `inject: true`) waits 0.7 s for the query's embedding instead of 2 s, then searches by words. Loading the model carries on in the background, so the next lookup is quick. Explicit searches still wait 2 s.
