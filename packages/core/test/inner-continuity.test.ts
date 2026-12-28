@@ -22,7 +22,7 @@ describe("inner continuity: schema v31", () => {
   it("adds the tables and columns and bumps the schema version", () => {
     const id = fresh();
     const db = getDb(id);
-    expect(SCHEMA_VERSION).toBe(31);
+    expect(SCHEMA_VERSION).toBe(38);
     for (const t of TABLES) expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(t)).toBeTruthy();
     const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name);
     expect(cols("inner_wants")).toEqual(expect.arrayContaining(["touched_at", "last_surfaced_at", "surface_count"]));
@@ -39,7 +39,7 @@ describe("inner continuity: schema v31", () => {
     db.exec("DELETE FROM schema_version; INSERT INTO schema_version VALUES (30);");
     closeDb(id);
     const db2 = getDb(id);
-    expect((db2.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(31);
+    expect((db2.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(38);
     expect((db2.prepare("SELECT COUNT(*) AS n FROM nodes WHERE id = 'n-keep'").get() as { n: number }).n).toBe(1);
     expect(db2.prepare("SELECT what, surface_count FROM inner_wants WHERE what = 'keep this want'").get()).toEqual({ what: "keep this want", surface_count: 0 });
     for (const t of TABLES) expect(db2.prepare("SELECT name FROM sqlite_master WHERE name=?").get(t)).toBeTruthy();
@@ -458,9 +458,9 @@ describe("inner continuity: bonds", () => {
     bondUpdate(id2, ON, { who: "Ines", what: "a short hello", valence: 0.2 }, T0 + 40 * H);
     const a = relatedness(id, T0 + 40 * H), b = relatedness(id2, T0 + 40 * H);
     innerSleep(id, ON, T0 + 40 * H + MIN); innerSleep(id2, ON, T0 + 40 * H + MIN);
-    const drain = MIN / H / 72;
-    expect(relatedness(id, T0 + 40 * H + MIN)).toBeCloseTo(a - drain + 0.05, 4);  // warming: fed
-    expect(relatedness(id2, T0 + 40 * H + MIN)).toBeCloseTo(b - drain, 4);        // steady: not fed
+    const drain = MIN / H / 72, night = (x: number) => x - drain + 0.25 * (1 - x + drain);
+    expect(relatedness(id, T0 + 40 * H + MIN)).toBeCloseTo(night(a) + 0.05, 4);  // warming: fed
+    expect(relatedness(id2, T0 + 40 * H + MIN)).toBeCloseTo(night(b), 4);        // steady: not fed
     const cfg = { innerLife: { traits: [], bonds: false } };
     expect(bondUpdate(id, cfg as never, { who: "Ines", what: "x" }, T0).error).toMatch(/bonds are off/);
     expect(listBonds(id, cfg as never, T0 + 41 * H)).toEqual([]);
@@ -563,7 +563,7 @@ describe("inner continuity: header budget, off switches, tool", () => {
     expect(call({ action: "bond", who: "Ines" }).isError).toBe(true);
     const st = call({ action: "status" }, T0 + 3 * H).text;
     expect(st).toContain("Bonds (1):");
-    expect(st).toContain("Ines · warming (1 exchange in 7d, net +0.8): records and honest notes");
+    expect(st).toContain("Ines · warming (1 exchange in 7d, net +0.8), known 1h, 1 day together: records and honest notes");
     expect(st).toContain("+0.8 traded records (1h ago)");
     expect(st).toMatch(/Own wants and when they come back \(2\):/);
     expect(st).toMatch(/\] Paint the gate · untouched 2h · back in ~22h/);
@@ -574,7 +574,7 @@ describe("inner continuity: header budget, off switches, tool", () => {
     expect(j.continuity.ownWants).toHaveLength(2);
     expect(j.continuity.awayNotes).toHaveLength(1);
     expect(call({ action: "bond", who: "Ines", remove: true }).text).toBe("Bond with Ines forgotten.");
-    expect(call({ action: "nonsense" }).text).toMatch(/action must be status, event, want, wants, done, drop, touch, away or bond/);
+    expect(call({ action: "nonsense" }).text).toMatch(/action must be status, event, want, wants, done, drop, touch, away, bond, wake_me, unwake, invite, answer, leave, ask, end, now, like or feel/);
     closeDb(id);
   });
 });

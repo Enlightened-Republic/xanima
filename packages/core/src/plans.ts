@@ -15,6 +15,8 @@ import { clean, parseWhen, resolveRef, safeJsonArr, ago, DAY, HOUR } from "./con
 import { setTaskFrame, clearFramesForPlan, currentTaskEnabled } from "./task-frame.js";
 import type { BrainConfig } from "./types.js";
 
+/** Source of a commitment noticed in what an agent said (inner-promises.ts), as opposed to one it wrote down. */
+export const SAID_COMMITMENT = "commitment:said";
 export type CommitmentStatus = "open" | "done" | "dropped";
 export interface CommitmentRow { node_id: string; title: string; owner: string; counterparty: string; status: CommitmentStatus; due_at: number | null; note: string | null; created_at: number; updated_at: number; done_at: number | null; last_nudged_at: number | null }
 export interface Blocker { id: string; label: string; done: boolean }
@@ -191,7 +193,9 @@ export function formatCommitment(c: CommitmentView, now = Date.now()): string {
 /** Queue at most one nudge for an overdue / blocked commitment (24 h per commitment). Called from sleep and (throttled) at turn time. */
 export function runCommitmentCheck(agentId: string, config: Partial<BrainConfig>, now = Date.now()): { overdue: number; blocked: number; nudged: string | null } {
   const res = { overdue: 0, blocked: 0, nudged: null as string | null };
-  const all = listCommitments(agentId, { status: "open", now });
+  // The ones it only said come back with what it just knows (inner-everyday.ts), not as a task.
+  const said = new Set((getDb(agentId).prepare("SELECT id FROM nodes WHERE type = 'commitment' AND source = ?").all(SAID_COMMITMENT) as Array<{ id: string }>).map((r) => r.id));
+  const all = listCommitments(agentId, { status: "open", now }).filter((c) => !said.has(c.node_id));
   const due = all.filter((c) => c.overdue || c.blocked);
   res.overdue = due.filter((c) => c.overdue).length;
   res.blocked = due.filter((c) => c.blocked).length;

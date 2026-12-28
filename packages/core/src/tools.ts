@@ -621,11 +621,13 @@ export async function dispatchBrainTool(
 
       const oldNode = getNode(agentId, old_node_id);
       const sst = typeof args["source_type"] === "string" ? args["source_type"] : null;
+      const told = parseBeliefArgs({ source_type: sst }); // the new version says where it came from, as brain_write does
       const sgate = oldNode ? gateWrite(agentId, { op: "supersede", oldNodeId: old_node_id, oldType: oldNode.type, oldLabel: oldNode.label, newContent: new_content, newLabel: new_label, reason, writer: agentId, source }, { sourceType: sst, config }) : null;
       if (sgate?.decision === "held") return ok(gateNotice(sgate));
       const res = supersedeNode(agentId, old_node_id, new_content, {
         newLabel: new_label, reason, source, writerAgentId: agentId,
         ...(conf ? { confidence: conf.score } : {}),
+        ...("sourceType" in told && told.sourceType ? { sourceType: told.sourceType } : {}),
       });
       if (!res.ok) return err(res.error!);
       queueEmbedding(agentId, res.newId!);

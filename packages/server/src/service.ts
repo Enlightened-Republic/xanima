@@ -14,7 +14,7 @@
 
 import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
-import { DEFAULT_CONFIG, drainEmbeddingQueue } from "xanima-core";
+import { DEFAULT_CONFIG, drainEmbeddingQueue, fillMissingEmbeddings } from "xanima-core";
 import type { BrainConfig } from "xanima-core";
 
 import { assertBindableHost, listenOnce, listenWithRetry } from "./bind.js";
@@ -130,7 +130,9 @@ export class BrainService {
 
     if (this.cfg.embedDrainIntervalMs > 0) {
       const t = setInterval(() => {
-        for (const b of this.brains.openBrains()) void drainEmbeddingQueue(b, this.brainConfig);
+        for (const b of this.brains.openBrains()) {
+          void drainEmbeddingQueue(b, this.brainConfig).then(() => fillMissingEmbeddings(b, this.brainConfig)).catch(() => undefined);
+        }
       }, this.cfg.embedDrainIntervalMs);
       t.unref();
       this.timers.push(t);

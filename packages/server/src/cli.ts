@@ -15,6 +15,7 @@
 //   xanima-server noise retire   --agent <id> --ids-file <reviewed.csv|json|txt> [--dry-run] [--json]
 //   xanima-server noise unretire --agent <id> (--batch <id> | --ids-file <f> | --all) [--dry-run] [--json]
 //   xanima-server noise status   --agent <id> [--json]
+//   xanima-server restore-events --agent <id> --since <ISO time> [--dry-run] [--json]
 //   xanima-server soul export  --agent <id> [--out f] [--profile compact|full] [--include-sensitive] [--include-shared] [--include-open-items] [--sign --key-file f] [--sqlite f] [--parent id|none]
 //   xanima-server soul fork    --agent <id> --out f [...export flags]
 //   xanima-server soul import  --agent <id> --from f [--mode new|merge] [--dry-run] [--trust-key id]... [--require-signature]
@@ -57,6 +58,7 @@ import { BrainManager } from "./brains.js";
 import { DEFAULT_CONFIG, suppressDeprecationWarning, identityHistory, formatIdentityHistory, revertIdentityVersion, identityStatus, identityFields, listValues } from "xanima-core";
 import { listLegacyGoalsFile, pauseLegacyGoalsFile, resumeLegacyGoalsFile } from "./goals-legacy.js";
 import { defaultReportBase, ftsProbe, parseSelection, registryStatus, retireItems, scanBrainFile, unretireItems, writeReport } from "./noise.js";
+import { restoreEvents } from "./restore-events.js";
 import { BrainService } from "./service.js";
 import { VERSION } from "./version.js";
 import { validateAgentId } from "./tokens.js";
@@ -155,6 +157,9 @@ Usage:
       values are kept in meta_kv (retired:node:/retired:episode:) for unretire. Nothing is deleted. Audit-logged.
   xanima-server noise unretire --agent <id> (--batch <noise-...> | --ids-file <f> | --all) [--dry-run] [--json]
       Service must be stopped. Backup first, then restore the recorded prior values exactly.
+  xanima-server restore-events --agent <id> --since <ISO time> [--dry-run] [--json]
+      Service must be stopped (not for --dry-run). Backup first, then bring back events (episodic memories) that a
+      newer, similar memory replaced at or after --since. Prints ids and counts, never what a memory says.
   xanima-server noise status --agent <id> [--json]
   xanima-server goals list-legacy --agent <id> [--json]
       Read-only. Active *untracked* (pre-0.2.0 backfilled) goals, each marked when it looks like a chat fragment.
@@ -373,6 +378,20 @@ async function main(argv: string[]): Promise<number> {
     } finally {
       await mgr.close();
     }
+  }
+
+  if (cmd === "restore-events") {
+    const agent = one(p, "agent"), since = Date.parse(one(p, "since") ?? "");
+    if (!agent) throw new Error("restore-events needs --agent <id>");
+    const bad = agent === "shared" ? null : validateAgentId(agent);
+    if (bad) throw new Error(bad);
+    if (Number.isNaN(since)) throw new Error("restore-events needs --since <ISO time>, for example 2026-01-31T17:00:00-07:00");
+    const dbPath = join(brainsDir(cfg), agent, "brain.db"), dryRun = bool(p, "dry-run");
+    if (!existsSync(dbPath)) throw new Error(`no brain for "${agent}" at ${dbPath}`);
+    if (!dryRun && await servicePortInUse(cfg.port)) throw new Error(`the brain service is listening on 127.0.0.1:${cfg.port} — stop it first (restore-events writes the brain file directly)`);
+    const r = restoreEvents({ dbPath, brain: agent, backupsDir: backupsDir(cfg), since, dryRun, audit: new AuditLog(cfg.auditFile), by: "admin:cli" });
+    process.stdout.write((bool(p, "json") ? JSON.stringify(r, null, 2) : [`${dryRun ? "DRY RUN — would bring back" : "brought back"} ${r.restored.length} event(s)`, ...r.restored.map((id) => `  ${id}`), ...(r.backup ? [`backup ${r.backup}`] : [])].join("\n")) + "\n");
+    return 0;
   }
 
   if (cmd === "noise") {

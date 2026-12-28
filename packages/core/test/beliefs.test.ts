@@ -150,7 +150,7 @@ describe("v18 → v19 migration (synthetic legacy brain)", () => {
       let mdb: Database.Database;
       try { mdb = getDb(b); } finally { delete process.env["XANIMA_DB_PATH"]; }
       expect(census(mdb)).toEqual(before);
-      expect((mdb.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(31);
+      expect((mdb.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(38);
       const rows = mdb.prepare("SELECT id, source_type, confidence, confidence_score, status, sensitivity FROM nodes").all() as Array<Record<string, unknown>>;
       for (const r of rows) expect(r).toMatchObject({ source_type: "legacy", confidence: "medium", confidence_score: 0.6, sensitivity: "normal" });
       const st = Object.fromEntries(rows.map((r) => [r["id"], r["status"]]));
@@ -276,6 +276,20 @@ describe("supersede with reason", () => {
     // tool text
     const r2 = await dispatchBrainTool("brain_supersede", a, { old_node_id: r.newId, new_content: "The office is in Braga", reason: "moved again" }, DEFAULT_CONFIG);
     expect(r2.text).toMatch(/Reason: moved again/);
+  });
+
+  it("brain_supersede: the new version says where it came from", async () => {
+    const a = fresh();
+    const change = async (source_type?: string) => {
+      const old = writeNode(a, "semantic", "Pond", "The pond is behind the mill", { deduplicate: false, sourceType: "self_observation" });
+      await dispatchBrainTool("brain_supersede", a, { old_node_id: old, new_content: "The pond is behind the church", ...(source_type ? { source_type } : {}) }, DEFAULT_CONFIG);
+      return (getDb(a).prepare("SELECT n.source_type FROM nodes n JOIN edges e ON e.from_id = n.id WHERE e.to_id = ? AND e.type = 'supersedes'").get(old) as { source_type: string }).source_type;
+    };
+    const unsaid = await change();
+    expect(await change("tool")).toBe("tool");
+    expect(await change("user")).toBe("user");
+    expect(await change("made up")).toBe(unsaid); // passed over, as before
+    expect(await change("legacy")).toBe(unsaid);
   });
 });
 

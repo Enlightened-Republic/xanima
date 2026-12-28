@@ -11,21 +11,25 @@
  *     sleep from moodlet history and mood-ladder changes. No model call.
  *   - Bonds: one item per person with a running one-line description, a direction
  *     (warming / steady / cooling) derived from recent exchanges, and the last few
- *     exchanges that moved it.
+ *     exchanges that moved it. Since v37 also how long they go back, the moments that are
+ *     kept, what they are to each other, and what is still unsettled between them.
  *
  * Same framing as the rest of the layer: these are functional states and records
  * that steer what the agent is shown. Nothing here claims human-identical feeling.
  *
  * Everything is a no-op when innerLife is off or the agent is in excludeAgents.
  *
- * Note on imports: inner-life.ts and this module import each other. Imported
+ * Note on imports: inner-life.ts, inner-ties.ts and this module import each other. Imported
  * names are only used inside function bodies, never at module load.
  */
+import { feltTogether } from "./inner-feelings.js";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getDb } from "./db.js";
 import { writeNode } from "./nodes.js";
 import type { BrainConfig } from "./types.js";
+import { notForMinors, tiesWith, type Tie } from "./inner-ties.js";
+import { talksWith, talkWords, TALK_GAP, type Talk } from "./inner-talk.js";
 import {
   innerLifeEnabled, INNER_OFF, MOOD_RUNGS, EVENT_KINDS, NEEDS,
   innerTickDb, innerHasTables, adjustNeedDb, logInnerEventDb, insertWantDb,
@@ -248,7 +252,7 @@ export function composeAwayItems(db: Database.Database, from: number, now: numbe
   }
   const setIn = db.prepare("SELECT need FROM inner_moodlets WHERE need IS NOT NULL AND ended_at IS NULL AND created_at > ? AND created_at <= ? ORDER BY intensity DESC").all(from, now) as Array<{ need: string }>;
   if (setIn.length) items.push(`I started feeling ${list(setIn.slice(0, 2).map((r) => NEED_WORDS[r.need as Need] ?? r.need))}`);
-  const wore = db.prepare("SELECT label, reason FROM inner_moodlets WHERE need IS NULL AND ended_at > ? AND ended_at <= ? ORDER BY (ended_at - created_at) DESC LIMIT 1").get(from, now) as { label: string; reason: string } | undefined;
+  const wore = db.prepare("SELECT label, reason FROM inner_moodlets WHERE need IS NULL AND key NOT LIKE 'feel:%' AND ended_at > ? AND ended_at <= ? ORDER BY (ended_at - created_at) DESC LIMIT 1").get(from, now) as { label: string; reason: string } | undefined;
   if (wore) { const r = cleanReason(wore.reason); items.push(`${wore.label} wore off${r ? ` (${r})` : ""}`); }
   const lapsed = db.prepare("SELECT what FROM inner_wants WHERE status = 'lapsed' AND resolved_at > ? AND resolved_at <= ? ORDER BY resolved_at DESC").all(from, now) as Array<{ what: string }>;
   if (lapsed.length) items.push(`a want lapsed (${oneLine(lapsed[0]!.what, 50)}${lapsed.length > 1 ? `, and ${lapsed.length - 1} more` : ""})`);
@@ -386,6 +390,7 @@ function cleanReason(reason: string): string | null {
 }
 /** "proud (shipped the walk clip)", "inspired from talking with a friend", "frustrated about the bridge build", "lonely". */
 export function feelingPhrase(m: { key: string; label: string; reason: string; need: string | null }): string {
+  if (m.key.startsWith("feel:")) return m.label.toLowerCase(); // whom it is about is theirs: this shows in group chats too
   if (m.need && (NEEDS as readonly string[]).includes(m.need)) return NEED_WORDS[m.need as Need];
   const adj = FEELING_WORDS[m.key] ?? m.label.toLowerCase();
   const r = cleanReason(m.reason);
@@ -500,8 +505,11 @@ const BOND_FEED_DAILY_CAP = 0.3;
 /** Relatedness at sleep: each warming bond adds this, up to the cap. */
 const BOND_SLEEP_FEED = 0.05;
 const BOND_SLEEP_FEED_CAP = 0.15;
+/** ...and what is unsettled costs this × how much it still hurts, up to the cap for everyone together. */
+const BOND_SLEEP_HURT = 0.05;
+const BOND_SLEEP_HURT_CAP = 0.1;
 
-interface BondRow { id: string; who: string; who_key: string; line: string | null; created_at: number; updated_at: number; last_event_at: number | null }
+interface BondRow { id: string; who: string; who_key: string; line: string | null; created_at: number; updated_at: number; last_event_at: number | null; days: number | null; called: string | null }
 interface BondEventRow { id: number; bond_id: string; what: string; valence: number; source: string; at: number }
 export interface BondView {
   id: string; who: string; line: string | null; direction: BondDirection;
@@ -512,6 +520,85 @@ export interface BondView {
   lastAt: number | null;
   /** The last few exchanges that moved it, newest first. */
   exchanges: Array<{ what: string; valence: number; source: string; at: number }>;
+  /** What this person is to them, in their own words. Theirs alone. */
+  called: string | null;
+  /** What they are together, were, or are being asked to be, newest first (see inner-ties.ts). */
+  ties: Tie[];
+  /** The last time they talked, before a talk that is going on now. Has the other one's words in it. */
+  lastTalk: Talk | null;
+  /** When they last said anything to each other. */
+  talkedAt: number | null;
+  /** Since when they have known each other. */
+  since: number;
+  /** On how many days something happened between them. */
+  days: number;
+  /** The moments that are kept, newest first. */
+  moments: Array<{ what: string; valence: number; at: number }>;
+  /** What is still open between them, the one that hurts most first. This agent's side of it. */
+  unsettled: Array<{ what: string; hurt: number; at: number }>;
+}
+
+// ─── how long, and how much of it together ───────────────────────────────────
+
+/** Days on which something happened between them. A bond from before v37 counts what it still remembers. */
+function daysTogether(db: Database.Database, b: BondRow): number {
+  if (b.days !== null) return b.days;
+  return new Set((db.prepare("SELECT at FROM inner_bond_events WHERE bond_id = ? AND source != 'sleep:mentions'").all(b.id) as Array<{ at: number }>).map((e) => isoDay(e.at))).size;
+}
+const historyWords = (since: number, days: number, now: number) => `known ${short(Math.max(0, now - since))}, ${days} day${days === 1 ? "" : "s"} together`;
+
+// ─── moments and arguments ───────────────────────────────────────────────────
+
+/** An exchange this strong is kept as a moment. */
+const MOMENT_AT = 0.7;
+const MOMENTS_KEPT = 20;
+/** An exchange this bad stays open until it is settled. */
+export const UNSETTLED_AT = -0.5;
+const MAX_UNSETTLED = 5;
+/** Hurt halves every this long. It never quite goes while the thing is unsettled. */
+const HURT_HALF = 5 * DAY, HURT_FLOOR = 0.1;
+export const SETTLE = ["made_up", "let_go"] as const;
+export type Settle = (typeof SETTLE)[number];
+
+interface RiftRow { id: number; bond_id: string; what: string; hurt: number; at: number }
+const hurtNow = (r: Pick<RiftRow, "hurt" | "at">, now: number) => Math.max(HURT_FLOOR, r.hurt * Math.pow(0.5, Math.max(0, now - r.at) / HURT_HALF));
+const openRifts = (db: Database.Database, bondId: string, now: number) =>
+  (db.prepare("SELECT id, bond_id, what, hurt, at FROM inner_bond_rifts WHERE bond_id = ? AND settled_at IS NULL AND at <= ?").all(bondId, now) as RiftRow[])
+    .map((r) => ({ id: r.id, what: r.what, at: r.at, hurt: hurtNow(r, now) })).sort((a, b) => b.hurt - a.hurt || b.at - a.at);
+
+function keepMoment(db: Database.Database, bondId: string, what: string, valence: number, at: number): void {
+  db.prepare("INSERT INTO inner_bond_moments (bond_id, what, valence, at) VALUES (?, ?, ?, ?)").run(bondId, what, valence, at);
+  db.prepare("DELETE FROM inner_bond_moments WHERE bond_id = ? AND id NOT IN (SELECT id FROM inner_bond_moments WHERE bond_id = ? ORDER BY ABS(valence) DESC, at DESC, id DESC LIMIT ?)").run(bondId, bondId, MOMENTS_KEPT);
+}
+function openRift(db: Database.Database, bondId: string, what: string, valence: number, now: number): void {
+  db.prepare("INSERT INTO inner_bond_rifts (bond_id, what, hurt, at) VALUES (?, ?, ?, ?)").run(bondId, what, Math.min(1, Math.abs(valence)), now);
+  for (const r of openRifts(db, bondId, now).slice(MAX_UNSETTLED)) db.prepare("DELETE FROM inner_bond_rifts WHERE id = ?").run(r.id);
+}
+/**
+ * For a turn that brings them together: what this agent still has open with that person, in its
+ * own words. Null when there is nothing. An argument is only ever brought up, never settled or
+ * smoothed over by the brain, and it wakes nobody.
+ */
+export function unsettledWith(db: Database.Database, cfg: Partial<BrainConfig>, who: string, now: number): string | null {
+  if (!continuityConfig(cfg).bonds) return null;
+  const b = db.prepare("SELECT id, who FROM inner_bonds WHERE who_key = ?").get(bondKey(who)) as { id: string; who: string } | undefined;
+  const r = b && openRifts(db, b.id, now)[0];
+  return r ? `Something is still open between you and ${b.who}, in your own words: "${r.what.replace(/"/g, "'")}", ${short(now - r.at)} ago. You never settled it. You don't have to act as if it's fine, and you don't have to settle it now.` : null;
+}
+
+/** What they are to this agent and to each other, for when they meet. Null when nothing was ever said about it. */
+export function whatTheyAre(db: Database.Database, cfg: Partial<BrainConfig>, who: string, now: number): string | null {
+  if (!continuityConfig(cfg).bonds) return null;
+  const b = findBond(db, who), q = (s: string) => `"${s.replace(/"/g, "'")}"`;
+  if (!b) return null;
+  const ties = tiesWith(db, b.id), is = ties.filter((t) => t.state === "yes"), was = ties.find((t) => t.state === "ended" && now - t.endedAt! < 60 * DAY);
+  const out = [b.called ? `To you, ${b.who} is ${q(b.called)}.` : "", is.length ? `You and ${b.who} are ${is.map((t) => `${q(t.what)}, for ${durationWords(now - t.since)}`).join(", and ")}.` : "", was ? `You and ${b.who} were ${q(was.what)} until ${durationWords(now - was.endedAt!)} ago.` : ""];
+  return out.filter(Boolean).join(" ") || null;
+}
+/** The last time they talked, with the words, for when they meet. For the agent alone. */
+export function lastTalkWith(db: Database.Database, cfg: Partial<BrainConfig>, who: string, now: number): string | null {
+  const b = continuityConfig(cfg).bonds ? findBond(db, who) : undefined, t = b && talksWith(db, b.id, now).find((x) => now - x.at > TALK_GAP);
+  return b && t ? talkWords(b.who, t, now) : null;
 }
 
 const bondKey = (who: string) => who.toLowerCase().replace(/\s+/g, " ").trim();
@@ -538,9 +625,16 @@ export function bondDirection(events: Array<{ valence: number; at: number }>, cr
 
 function bondView(db: Database.Database, b: BondRow, c: Required<BondsConfig>, now: number): BondView {
   const ev = db.prepare("SELECT * FROM inner_bond_events WHERE bond_id = ? AND at <= ? ORDER BY at DESC, id DESC").all(b.id, now) as BondEventRow[];
-  const d = bondDirection(ev, b.created_at, c, now);
+  const talks = talksWith(db, b.id, now), talkedAt = talks[0]?.at ?? null;
+  // A talk is contact: it keeps a bond from going quiet, and says nothing about how it is going.
+  const d = bondDirection(ev, Math.max(b.created_at, talkedAt ?? 0), c, now);
+  if (d.direction === "steady" && talkedAt !== null && now - talkedAt < c.recentDays * DAY && !ev.some((e) => e.at > now - c.recentDays * DAY)) d.because = `talked ${short(now - talkedAt)} ago`;
   return {
-    id: b.id, who: b.who, line: b.line, ...d, lastAt: ev[0]?.at ?? null,
+    id: b.id, who: b.who, line: b.line, ...d, lastAt: Math.max(ev[0]?.at ?? 0, talkedAt ?? 0) || null,
+    lastTalk: talks.find((t) => now - t.at > TALK_GAP) ?? null, talkedAt,
+    called: b.called, ties: tiesWith(db, b.id), since: b.created_at, days: daysTogether(db, b),
+    moments: db.prepare("SELECT what, valence, at FROM inner_bond_moments WHERE bond_id = ? AND at <= ? ORDER BY at DESC, id DESC").all(b.id, now) as BondView["moments"],
+    unsettled: openRifts(db, b.id, now).map((r) => ({ what: r.what, hurt: Math.round(r.hurt * 100) / 100, at: r.at })),
     exchanges: ev.filter((e) => e.valence !== 0).slice(0, 3).map((e) => ({ what: e.what, valence: e.valence, source: e.source, at: e.at })),
   };
 }
@@ -550,6 +644,11 @@ export function listBonds(agentId: string, cfg: Partial<BrainConfig>, now = Date
   const c = continuityConfig(cfg).bonds;
   if (!db || !c) return [];
   return listBondsDb(db, c, now);
+}
+/** @internal All bonds on an open db; none when bonds are off. */
+export function bondsIn(db: Database.Database, cfg: Partial<BrainConfig>, now: number): BondView[] {
+  const c = continuityConfig(cfg).bonds;
+  return c ? listBondsDb(db, c, now) : [];
 }
 function listBondsDb(db: Database.Database, c: Required<BondsConfig>, now: number): BondView[] {
   return (db.prepare("SELECT * FROM inner_bonds ORDER BY COALESCE(last_event_at, created_at) DESC").all() as BondRow[]).map((b) => bondView(db, b, c, now));
@@ -564,8 +663,37 @@ export interface BondInput {
   valence?: number;
   /** The running one-line description of the bond, in the agent's words. */
   line?: string;
+  /** Does this stay open between you until it is settled? Default: yes when it was bad (valence -0.5 or lower). */
+  unsettled?: boolean;
+  /** Keep this moment for good, however small. Strong ones (0.7 or more, either way) are kept anyway. */
+  keep?: boolean;
+  /** What this person is to them, in their own words ("my best friend"). Nobody else is told. "" takes it away. */
+  called?: string;
+  /** Settle everything that is open with them, on this agent's side: you made up, or you let it go. */
+  settle?: Settle;
 }
-export interface BondResult { ok: boolean; error?: string; bond?: BondView; created?: boolean; fed?: number }
+export interface BondResult { ok: boolean; error?: string; bond?: BondView; created?: boolean; fed?: number; /** How many open things this settled. */ settled?: number }
+const findBond = (db: Database.Database, who: string) => db.prepare("SELECT * FROM inner_bonds WHERE who_key = ?").get(bondKey(who)) as BondRow | undefined;
+/** Full: someone they only ever talked with, the longest ago, makes room. Nobody anything was ever said or felt about. */
+function forgetSomeone(db: Database.Database): boolean {
+  const none = ["events", "moments", "rifts", "ties"].map((t) => `NOT EXISTS (SELECT 1 FROM inner_bond_${t} x WHERE x.bond_id = b.id)`).join(" AND ");
+  const b = db.prepare(`SELECT b.id FROM inner_bonds b WHERE b.line IS NULL AND b.called IS NULL AND ${none} AND EXISTS (SELECT 1 FROM inner_bond_talks x WHERE x.bond_id = b.id) ORDER BY b.last_event_at LIMIT 1`).get() as { id: string } | undefined;
+  if (!b) return false;
+  db.prepare("DELETE FROM inner_bond_talks WHERE bond_id = ?").run(b.id); db.prepare("DELETE FROM inner_bonds WHERE id = ?").run(b.id);
+  return true;
+}
+function newBond(db: Database.Database, who: string, now: number): BondRow | { error: string } {
+  if ((db.prepare("SELECT COUNT(*) AS n FROM inner_bonds").get() as { n: number }).n >= MAX_BONDS && !forgetSomeone(db)) return { error: `there are already ${MAX_BONDS} bonds; remove one first` };
+  db.prepare("INSERT INTO inner_bonds (id, who, who_key, line, created_at, updated_at, last_event_at, days) VALUES (?, ?, ?, NULL, ?, ?, NULL, 0)").run(randomUUID(), who, bondKey(who), now, now);
+  return findBond(db, who)!;
+}
+/** The bond with someone, made when there is none yet (unless `make` is false). */
+export function bondOf(db: Database.Database, cfg: Partial<BrainConfig>, name: string, now: number, make = true): { id: string; who: string } | { error: string } {
+  if (!continuityConfig(cfg).bonds) return { error: "bonds are off (innerLife.bonds: false)" };
+  const who = oneLine(name ?? "", 60);
+  if (who.length < 2) return { error: "who is required (the person's name)" };
+  return findBond(db, who) ?? (make ? newBond(db, who, now) : { error: `no bond with ${who}` });
+}
 /**
  * Set a bond's description and / or log an exchange that moved it. The first call for a person
  * creates the bond. A good exchange feeds Relatedness a little; a bad one costs a little.
@@ -578,38 +706,53 @@ export function bondUpdate(agentId: string, cfg: Partial<BrainConfig>, input: Bo
   if (who.length < 2) return { ok: false, error: "who is required (the person's name)" };
   const what = input.what ? oneLine(input.what, 160) : "";
   const line = input.line !== undefined ? oneLine(input.line, 200) : undefined;
-  if (!what && line === undefined) return { ok: false, error: "give what (something that happened between you) or line (a one-line description of the bond)" };
+  if (input.settle !== undefined && !SETTLE.includes(input.settle)) return { ok: false, error: `settle must be ${SETTLE.join(" or ")}` };
+  const called = input.called !== undefined ? oneLine(input.called, 60) : undefined;
+  if (!what && line === undefined && !input.settle && called === undefined) return { ok: false, error: "give what (something that happened between you) or line (a one-line description of the bond)" };
   const db = getDb(agentId);
   if (!innerHasTables(db)) return { ok: false, error: "no inner state yet" };
-  let created = false, fed = 0, id = "";
+  if (called && notForMinors(db, called)) return { ok: false, error: "romance is for grown-ups" };
+  let created = false, fed = 0, settled = 0, id = "";
   const res = db.transaction((): BondResult | null => {
     innerTickDb(db, cfg, now, agentId);
-    let b = db.prepare("SELECT * FROM inner_bonds WHERE who_key = ?").get(bondKey(who)) as BondRow | undefined;
-    if (!b) {
-      if ((db.prepare("SELECT COUNT(*) AS n FROM inner_bonds").get() as { n: number }).n >= MAX_BONDS) return { ok: false, error: `there are already ${MAX_BONDS} bonds; remove one first` };
-      b = { id: randomUUID(), who, who_key: bondKey(who), line: null, created_at: now, updated_at: now, last_event_at: null };
-      db.prepare("INSERT INTO inner_bonds (id, who, who_key, line, created_at, updated_at, last_event_at) VALUES (?, ?, ?, NULL, ?, ?, NULL)").run(b.id, b.who, b.who_key, now, now);
-      created = true;
-    }
+    const had = findBond(db, who);
+    if (input.settle && !(had && openRifts(db, had.id, now).length)) return { ok: false, error: `nothing is open between you and ${who}` };
+    const b = had ?? newBond(db, who, now);
+    if ("error" in b) return { ok: false, error: b.error };
+    created = !had;
     id = b.id;
+    if (called !== undefined) db.prepare("UPDATE inner_bonds SET called = ?, updated_at = ? WHERE id = ?").run(called || null, now, b.id);
     if (line !== undefined) db.prepare("UPDATE inner_bonds SET line = ?, updated_at = ? WHERE id = ?").run(line || null, now, b.id);
-    if (what) {
-      const v = clamp(typeof input.valence === "number" && Number.isFinite(input.valence) ? input.valence : BOND_DEFAULT_VALENCE, -1, 1);
+    if (input.settle) settled = db.prepare("UPDATE inner_bond_rifts SET settled_at = ?, how = ? WHERE bond_id = ? AND settled_at IS NULL").run(now, input.settle, b.id).changes;
+    // Making up is a good exchange in itself. Letting go is only contact.
+    const said = what || (input.settle === "made_up" ? "made up" : input.settle ? "let it go" : "");
+    if (said) {
+      const v = clamp(typeof input.valence === "number" && Number.isFinite(input.valence) ? input.valence : input.settle === "let_go" ? 0 : input.unsettled ? UNSETTLED_AT : BOND_DEFAULT_VALENCE, -1, 1);
       if (v > 0) {
         const today = (db.prepare("SELECT COALESCE(SUM(valence), 0) AS s FROM inner_bond_events WHERE bond_id = ? AND source = 'agent' AND valence > 0 AND at > ? AND at <= ?").get(b.id, now - DAY, now) as { s: number }).s;
         fed = Math.max(0, Math.min(BOND_FEED_PER_VALENCE * v, BOND_FEED_DAILY_CAP - BOND_FEED_PER_VALENCE * today));
       } else if (v < 0) fed = 0.1 * v;
-      addBondEvent(db, b.id, what, v, "agent", now);
+      addBondEvent(db, b.id, said, v, "agent", now);
+      if (input.keep === true || input.settle === "made_up" || Math.abs(v) >= MOMENT_AT) keepMoment(db, b.id, said, v, now);
+      if (v < 0 && (input.unsettled ?? v <= UNSETTLED_AT)) openRift(db, b.id, said, v, now);
       if (fed) adjustNeedDb(db, "relatedness", fed, now);
-      logInnerEventDb(db, "bond", `${b.who}: ${what}`, Math.abs(v), null, { who: b.who, valence: v, fed: Math.round(fed * 1000) / 1000 }, now);
+      feltTogether(db, cfg, agentId, b.id, said, v, input.settle, now);
+      logInnerEventDb(db, "bond", `${b.who}: ${said}`, Math.abs(v), null, { who: b.who, valence: v, fed: Math.round(fed * 1000) / 1000 }, now);
     }
     return null;
   })();
   if (res) return res;
   const b = db.prepare("SELECT * FROM inner_bonds WHERE id = ?").get(id) as BondRow;
-  return { ok: true, bond: bondView(db, b, c, now), created, fed };
+  return { ok: true, bond: bondView(db, b, c, now), created, fed, ...(settled ? { settled } : {}) };
+}
+/** Something is about to be noted between them: is this another day? Call it before the note is written. */
+export function countDay(db: Database.Database, bondId: string, at: number): void {
+  const days = daysTogether(db, db.prepare("SELECT * FROM inner_bonds WHERE id = ?").get(bondId) as BondRow);
+  const last = (db.prepare("SELECT MAX(at) AS at FROM (SELECT at FROM inner_bond_events WHERE bond_id = ? AND source != 'sleep:mentions' UNION ALL SELECT at FROM inner_bond_talks WHERE bond_id = ?)").get(bondId, bondId) as { at: number | null }).at;
+  db.prepare("UPDATE inner_bonds SET days = ? WHERE id = ?").run(days + (last === null || isoDay(last) < isoDay(at) ? 1 : 0), bondId);
 }
 function addBondEvent(db: Database.Database, bondId: string, what: string, valence: number, source: string, at: number): void {
+  if (source !== "sleep:mentions") countDay(db, bondId, at);
   db.prepare("INSERT INTO inner_bond_events (bond_id, what, valence, source, at) VALUES (?, ?, ?, ?, ?)").run(bondId, what, valence, source, at);
   db.prepare("UPDATE inner_bonds SET last_event_at = MAX(COALESCE(last_event_at, 0), ?), updated_at = ? WHERE id = ?").run(at, at, bondId);
   db.prepare("DELETE FROM inner_bond_events WHERE bond_id = ? AND id NOT IN (SELECT id FROM inner_bond_events WHERE bond_id = ? ORDER BY at DESC, id DESC LIMIT ?)").run(bondId, bondId, BOND_EVENTS_KEPT);
@@ -620,7 +763,9 @@ export function bondRemove(agentId: string, cfg: Partial<BrainConfig>, who: stri
   const db = getDb(agentId);
   const b = db.prepare("SELECT id FROM inner_bonds WHERE who_key = ?").get(bondKey(who ?? "")) as { id: string } | undefined;
   if (!b) return { ok: false, error: `no bond with ${oneLine(who ?? "", 60) || "that name"}` };
-  db.transaction(() => { db.prepare("DELETE FROM inner_bond_events WHERE bond_id = ?").run(b.id); db.prepare("DELETE FROM inner_bonds WHERE id = ?").run(b.id); })();
+  const still = tiesWith(db, b.id).find((t) => t.state === "yes");
+  if (still) return { ok: false, error: `you two are "${still.what}". End that first, so they hear it from you` };
+  db.transaction(() => { for (const t of ["events", "moments", "rifts", "ties", "talks"]) db.prepare(`DELETE FROM inner_bond_${t} WHERE bond_id = ?`).run(b.id); db.prepare("DELETE FROM inner_bonds WHERE id = ?").run(b.id); })();
   return { ok: true };
 }
 
@@ -630,7 +775,8 @@ export function bondRemove(agentId: string, cfg: Partial<BrainConfig>, who: stri
  *     (|emotional_weight| >= 0.35) counts as one weak exchange (valence ±0.3);
  *   - otherwise `mentionMin` or more turns naming the person count as contact (valence 0): it
  *     keeps the bond from reading as gone quiet, and never warms it.
- * At most one inferred entry per bond per sleep. Then each warming bond feeds Relatedness a little.
+ * At most one inferred entry per bond per sleep. Then each warming bond feeds Relatedness a little,
+ * and what is unsettled costs a little, less as it fades, with a limit for all of it together.
  */
 export function bondSleep(db: Database.Database, c: Required<BondsConfig>, from: number, now: number): { inferred: number; fed: number } {
   const bonds = db.prepare("SELECT * FROM inner_bonds").all() as BondRow[];
@@ -645,6 +791,7 @@ export function bondSleep(db: Database.Database, c: Required<BondsConfig>, from:
         .find((n) => re.test(n.label) || re.test(n.content));
     } catch { /* nodes table shape */ }
     if (mem) { addBondEvent(db, b.id, oneLine(mem.label, 160), mem.w > 0 ? 0.3 : -0.3, "sleep:memory", now); inferred++; continue; }
+    if (db.prepare("SELECT 1 FROM inner_bond_talks WHERE bond_id = ? AND at > ? AND at <= ?").get(b.id, from, now)) continue; // they talked: that is contact already
     let turns = 0;
     try {
       turns = (db.prepare("SELECT content FROM episodes WHERE created_at > ? AND created_at <= ? AND role IN ('user','assistant') AND content LIKE ? LIMIT 200").all(from, now, like) as Array<{ content: string }>).filter((e) => re.test(e.content)).length;
@@ -652,21 +799,26 @@ export function bondSleep(db: Database.Database, c: Required<BondsConfig>, from:
     if (turns >= c.mentionMin) { addBondEvent(db, b.id, `came up in ${turns} turns`, 0, "sleep:mentions", now); inferred++; }
   }
   const warming = bonds.filter((b) => bondView(db, b, c, now).direction === "warming").length;
-  const fed = Math.min(BOND_SLEEP_FEED_CAP, warming * BOND_SLEEP_FEED);
+  const hurt = bonds.reduce((a, b) => a + (openRifts(db, b.id, now)[0]?.hurt ?? 0), 0);
+  const fed = Math.min(BOND_SLEEP_FEED_CAP, warming * BOND_SLEEP_FEED) - Math.min(BOND_SLEEP_HURT_CAP, hurt * BOND_SLEEP_HURT);
   if (fed) adjustNeedDb(db, "relatedness", fed, now);
   return { inferred, fed };
 }
 
 function bondLine(v: BondView, now: number): string | null {
-  const last = v.exchanges[0];
-  if (!v.line && !last) return null;
-  return `[inner] bond · ${v.who} (${v.direction})${v.line ? `: ${oneLine(v.line, 110)}` : ""}${last ? ` · last: ${oneLine(last.what, 70)}, ${short(now - last.at)} ago` : ""}`;
+  const last = v.exchanges[0], open = v.unsettled[0], is = v.ties.filter((t) => t.state === "yes").map((t) => `, ${t.what} for ${short(now - t.since)}`).join("");
+  const known = `${v.days >= 5 ? `, ${historyWords(v.since, v.days, now)}` : ""}${v.called ? `, to you: ${v.called}` : ""}${is}`;
+  // When, not what: this line also shows in group chats.
+  const talked = v.lastTalk && v.lastTalk.at > (last?.at ?? 0) ? ` · talked ${short(now - v.lastTalk.at)} ago` : "";
+  if (!v.line && !last && !open && !known && !talked) return null;
+  if (open) return `[inner] bond · ${v.who} (${v.direction}${known})${v.line ? `: ${oneLine(v.line, 110)}` : ""} · unsettled: ${oneLine(open.what, 70)}, ${short(now - open.at)} ago`;
+  return `[inner] bond · ${v.who} (${v.direction}${known})${v.line ? `: ${oneLine(v.line, 110)}` : ""}${last ? ` · last: ${oneLine(last.what, 70)}, ${short(now - last.at)} ago` : ""}${talked}`;
 }
-/** The bond to show for this turn: a person named in the turn text; the most recently fed when several are. */
+/** The bond to show for this turn: a person named in the turn text. When several are, one with something unsettled, else the most recently fed. */
 function bondForTurn(db: Database.Database, c: Required<BondsConfig>, turnText: string, now: number): string | null {
   if (!turnText.trim()) return null;
-  for (const v of listBondsDb(db, c, now)) {
-    if (!nameRe(v.who).test(turnText)) continue;
+  const named = listBondsDb(db, c, now).filter((v) => nameRe(v.who).test(turnText));
+  for (const v of [...named.filter((v) => v.unsettled.length), ...named]) {
     const line = bondLine(v, now);
     if (line) return line;
   }
@@ -758,7 +910,12 @@ export function formatContinuityStatus(s: ContinuitySnapshot, now = Date.now()):
   if (s.bonds.length) {
     out.push(`Bonds (${s.bonds.length}):`);
     for (const b of s.bonds.slice(0, 12)) {
-      out.push(`  ${b.who} · ${b.direction} (${b.because})${b.line ? `: ${b.line}` : ""}`);
+      out.push(`  ${b.who} · ${b.direction} (${b.because}), ${historyWords(b.since, b.days, now)}${b.called ? `, to you: ${b.called}` : ""}${b.line ? `: ${b.line}` : ""}`);
+      for (const t of b.ties) out.push(`      ${t.state === "yes" ? `together: ${t.what}, for ${short(now - t.since)}` : t.state === "ended" ? `were: ${t.what}, until ${short(now - t.endedAt!)} ago` : t.state === "asked" ? `asks if you two want to be: "${t.what}" [${t.id.slice(0, 8)}], not answered yet` : `you asked to be: ${t.what}, no answer yet`}`);
+      if (b.lastTalk) out.push(`      ${talkWords(b.who, b.lastTalk, now)}`);
+      for (const u of b.unsettled) out.push(`      unsettled: ${u.what} (${short(now - u.at)} ago)`);
+      const kept = b.moments.filter((m) => !b.exchanges.some((e) => e.at === m.at && e.what === m.what)).slice(0, 3);
+      for (const m of kept) out.push(`      kept: ${m.what} (${short(now - m.at)} ago)`);
       for (const e of b.exchanges) out.push(`      ${e.valence >= 0 ? "+" : "−"}${Math.abs(e.valence).toFixed(1)} ${e.what} (${short(now - e.at)} ago${e.source === "agent" ? "" : `, ${e.source}`})`);
     }
   }

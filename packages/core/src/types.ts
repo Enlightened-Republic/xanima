@@ -228,6 +228,9 @@ export interface BrainConfig {
   remModel?: string;
   openRouterApiKey: string;
   embeddingModel: string;
+  /** How long Ollama keeps the embedding model loaded after a request ("30m", "2h", "5m" = Ollama's own default;
+   *  "" = leave it to Ollama). Loading it again takes seconds, longer than a turn waits for its memories. */
+  embeddingKeepAlive?: string;
   llmExtractionEnabled: boolean;
   llmExtractionMinImportance: number;
   // Compat fields used by some engine paths
@@ -361,6 +364,7 @@ export const DEFAULT_CONFIG: BrainConfig = {
   ingestionModel: "openrouter/deepseek/deepseek-v4-flash",
   openRouterApiKey: process.env["OPENROUTER_API_KEY"] ?? envGet("OPENROUTER_API_KEY") ?? "",
   embeddingModel: envGet("EMBEDDING_MODEL") ?? "ollama/qwen3-embedding:0.6b",
+  embeddingKeepAlive: envGet("EMBEDDING_KEEP_ALIVE") ?? "30m",
   llmExtractionEnabled: false,
   llmExtractionMinImportance: 0.4,
   skillEvolution: false,

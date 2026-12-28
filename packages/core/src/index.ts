@@ -48,7 +48,7 @@ export {
 // embeddings — queue, fetch/cache, vector search, auto-link, RRF fusion
 // ---------------------------------------------------------------------------
 export {
-  queueEmbedding, drainEmbeddingQueue, sweepMissingEmbeddings, clearEmbeddingQueues,
+  queueEmbedding, drainEmbeddingQueue, sweepMissingEmbeddings, fillMissingEmbeddings, clearEmbeddingQueues,
   fetchEmbedding, fetchEmbeddingCached, storeEmbedding, upsertNodeVector, rebuildNodesVec, vectorSearchNodes,
   autoLinkNode, rrfFuse, cosineSimilarity, bufferToFloat32,
   embeddingCacheStats, clearEmbeddingCache, EXPECTED_VEC_DIM,
@@ -316,7 +316,7 @@ export {
 export type {
   RelatedNode, RetractResult, SupersedeOptions, SupersedeResult, SleepSummary, BrainStatus,
 } from "./beliefs.js";
-export { SCHEMA_VERSION, migrateV19, migrateV29, migrateV30, migrateV31 } from "./db.js";
+export { SCHEMA_VERSION, migrateV19, migrateV29, migrateV30, migrateV31, migrateV32 } from "./db.js";
 // inner life (v29, mood ladder v30): functional motivation layer
 export {
   NEEDS, NEED_SPECS, NEED_START, REST_START, EVENT_KINDS, TRAIT_EFFECTS, innerConfig, innerLifeEnabled, readTraits, traitMods, rewardPredictionError, moodletIntensity,
@@ -327,13 +327,45 @@ export {
 export {
   continuityConfig, addWants, touchWant, dueWant, innerAway, awayText, composeAwayItems, foldAwayNotes, durationWords,
   weatherText, weatherData, composeWeather, recentWeather, feelingPhrase,
-  bondUpdate, bondRemove, listBonds, bondDirection, bondSleep, BOND_DIRECTIONS, BOND_WARM_AT, BOND_COOL_AT,
+  bondUpdate, bondRemove, listBonds, bondDirection, bondSleep, SETTLE, UNSETTLED_AT, BOND_DIRECTIONS, BOND_WARM_AT, BOND_COOL_AT,
   continuityTurn, continuitySleep, continuitySnapshot, formatContinuityStatus, MAX_WANTS_PER_IMPORT,
 } from "./inner-continuity.js";
 export type {
   ContinuityConfig, WantResurfaceConfig, AwayConfig, WeatherConfig, BondsConfig, ImportWantsResult, DueWant, AwayInput, AwayResult,
-  WeatherData, WeatherMoodlet, BondDirection, BondView, BondInput, BondResult, ContinuitySnapshot,
+  WeatherData, WeatherMoodlet, BondDirection, Settle, BondView, BondInput, BondResult, ContinuitySnapshot,
 } from "./inner-continuity.js";
+// inner life, self-waking (v32): wants that start a turn
+export {
+  selfWakeConfig, selfWakeOn, claimWake, finishWake, readWakeReply, wakeLine, addWakeNote, changeWakeNote, cancelWakeNote, signalWake,
+  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, hearMeanwhile, MAX_WAKE_NOTES, recordContact, contactOn, togetherOn, invite, answerInvite, askToBe, endBeing, answerToBe, leaveTogether, takeOut, sentOut, deliverIn, movesOf, keepMove, usedMove, dropMove, intentOf, keepIntent, habitsOf, practiseAct, practiseTool, sayVerb, readWhereabouts, see, keepSight, sightsOf, lookFor, inFront, sightBook,
+} from "./inner-wake.js";
+export { sameEvent, parseEvery } from "./inner-notes.js";
+export { saveLeftOff, ownWords, buildLeftOff, leftOffOn } from "./inner-leftoff.js";
+export type { LeftOffInput, LeftOffRead } from "./inner-leftoff.js";
+export { tasted, tastesOf, tastesOn, tastesIn, noticeTastes, formatTastes } from "./inner-tastes.js";
+export type { Taste, TasteInput, TasteView, Standing, Sort } from "./inner-tastes.js";
+export { feel, feltMoment, MOMENTS, feelingsOf, feelingsOn, feelingsIn, noticeFeelings, formatFeelings } from "./inner-feelings.js";
+export { posted, postsOf, seenOn, urgesDb, formatSeen, REASONS } from "./inner-seen.js";
+export type { Reason, SeenConfig, Urge, PostView, Answer } from "./inner-seen.js";
+export type { Feeling, Moment, FeelInput, FeltNow } from "./inner-feelings.js";
+export { brainBasics, buildEveryday, everydayDetails, everydayOn, learn, knownTo } from "./inner-everyday.js";
+export type { EverydayRead, Senses, Known } from "./inner-everyday.js";
+export { promisesIn, deedsIn, noticePromises, saidPromises } from "./inner-promises.js";
+export { contactConfig, CONTACT_KINDS, CONTACT_FROM } from "./inner-contact.js";
+export type { ContactAlert, ContactConfig, ContactKind, ContactFrom, WaitingContact } from "./inner-contact.js";
+export { checkMove, describeBody, fitMove, notDrawn, moveKey, MAX_MOVES } from "./inner-moves.js";
+export type { Body, BodyPart, Move, MoveStep, MoveInput, MoveCheck } from "./inner-moves.js";
+export { SIGHT_W, SIGHT_H, MAX_VIEWS } from "./inner-sight.js";
+export type { View, Glimpse, Sight, SightInput, SightWhy, SeeOptions, SeenThing, Found } from "./inner-sight.js";
+export { describeIntent, intentStep, readIntent, MAX_INTENT_STEPS, MAX_ACT } from "./inner-intent.js";
+export type { Intent } from "./inner-intent.js";
+export { asUsual, comesToMind, describeHabits, readHabits, noHabits, practise, usedTool, toolsInHand, habitKey, HABIT } from "./inner-habits.js";
+export type { Habits, Practice } from "./inner-habits.js";
+export { readMoveWords, moveSteps } from "./inner-move-words.js";
+export type { MoveWords } from "./inner-move-words.js";
+export { readVerb } from "./inner-verbs.js";
+export type { Verb } from "./inner-verbs.js";
+export type { WorldConfig, Whereabouts, SelfWakeConfig, ClaimOptions, WakeOrder, WakeClaim, WakeSkip, WakeKind, WakeOutcome, FinishInput, FinishResult, WakeStatus, WakeNoteInput, InviteInput, MeetIn, MeetOut, MeetResult, OpenPlan } from "./inner-wake.js";
 export type { Need, InnerEventKind, InnerLifeConfig, NeedState, Moodlet, Want, InnerSnapshot, InnerEventInput, WantInput, MoodRung, TraitResolution } from "./inner-life.js";
 export { buildStatusFooter } from "./context-assembly.js";
 export { parseBeliefArgs } from "./tools.js";
@@ -411,3 +443,8 @@ export {
   identityStatus, listValues, dispatchIdentityTool, recordIdentityImport, lockedFieldChange, acceptHeldIdentityChange,
 } from "./identity.js";
 export type { IdentityConfig, IdentityRequest, IdentityResult, IdentityChangeRow, AttestedProvenance, IdentityStatus, IdentityLine } from "./identity.js";
+export type { Tie, TieResult, TieBody } from "./inner-ties.js";
+export { noticeTalk, talkWords, TALK_GAP } from "./inner-talk.js";
+export { readSaidTo } from "./inner-heard.js";
+export type { SaidTo } from "./inner-heard.js";
+export type { Talk, TalkInput } from "./inner-talk.js";

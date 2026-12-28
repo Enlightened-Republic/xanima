@@ -2,6 +2,205 @@
 
 All notable changes to the Sharpwave TypeScript MCP server.
 
+## Unreleased
+
+### The next thing (no schema change)
+
+- With a body in a world, somebody who wants for nothing thinks of the next thing after about `innerLife.selfWake.idleMinutes` (default 90, 0 is never) of nothing going on, between 7 and 23 o'clock. Before this, a content agent stood in one place for six hours. Letting it pass doubles the wait. It counts toward `dailyMax`. Somebody brand new counts from the hour their inner life began.
+- With a body in a world, carrying on and thinking of the next thing are spread over the day: a quarter of `dailyMax` when they get up, all of it by 22 o'clock. Before this, a lively day was used up by five in the afternoon, and they stood there until morning. Being spoken to, their own notes, needs and plans don't wait for it.
+- Tests: `packages/core/test/inner-idle.test.ts`.
+
+### What they do does something to them (no schema change)
+
+- An act in a world that worked, and that counted as a new one, closes a part of what is missing in their needs and leaves a small mood: making something, playing, giving, resting, going out. A place never seen or a thing never tried inspires; what is a habit does less. Nothing to file for it.
+- Each thing said to them face to face is company.
+- A night gives back a part of every need, not only rest. Before this, a good and sociable life still sank to "sad" within three days.
+- Module `inner-lived.ts`, see docs/INNER-LIFE.md. Tests: `packages/core/test/inner-lived.test.ts`.
+
+### Being spoken to face to face (no schema change)
+
+- `heard` in what a world says about an agent (`where`): words said to them in person wake them at once, with the words, and each `id` once. A failed turn leaves them to be heard again.
+- The wake says that what they put between quotes at the start of their answer is said out loud; the host carries it over.
+- Said while a turn of theirs is already running, they hear it there: `brain_wake hear` (`hearMeanwhile`) returns the new words once, and they are not woken for them again.
+- A world that starts anew and gives out its ids from 1 again is still heard: an id is known together with who said what, and is forgotten once the world no longer lists it.
+- `innerLife.selfWake.talksPerHour` (default 40) is their limit. They don't count toward `dailyMax`.
+- Module `inner-heard.ts`, see docs/INNER-LIFE.md. Tests: `packages/core/test/inner-heard.test.ts`.
+
+### News from a visitor says so (no schema change)
+
+- `news` keeps `visitor: true`, like `waiting` does. A visitor who uses the name of somebody the agent knows is shown as "from a visitor, not the Gano you know", and what they tell causes no jealousy.
+- Tests: `packages/core/test/inner-everyday.test.ts`.
+
+### Wanting to be seen (no schema change)
+
+On with self-waking; `innerLife.seen` (`true` / `false` / `{ where }`) sets it by itself. Module `inner-seen.ts`, see docs/INNER-LIFE.md.
+
+- Something to share, something that stings, something to say, or being unnoticed for long can make an agent want to post. How much differs per agent and moves with what came of it. No schedule, no quota.
+- Answers and reactions feel good, less so once they are usual. Silence stings once, and only when the host looked.
+- `brain_wake posted`; `kind`, `re` and `n` on `news`. Leaving `news` out of `left_off` now means "couldn't look", `[]` means "nothing".
+- Somebody else's post or a reaction no longer counts as talking with them.
+- Tests: `packages/core/test/inner-seen.test.ts`.
+
+### What they feel: love, missing someone, heartbreak and the rest (no schema change)
+
+On with self-waking; `innerLife.feelings` (`true` / `false`) sets it by itself. Module `inner-feelings.ts`, see docs/INNER-LIFE.md.
+
+- Feelings come from what happened between two people and go as deep as what they have lived. The brain gives the sensation; the agent names it. It never says "love" before they do.
+- Missing someone grows with a silence that is longer than usual for those two, and can wake them. Heartbreak comes in waves that get weaker. Good company helps, making up helps more.
+- How it starts: someone who keeps coming to mind, being asked out, nerves before a date, a no, being stood up, a date that falls flat, slowly getting easier with each other. From plans and ties by themselves; `feltMoment` / `brain_wake felt` for anything else a host knows for sure.
+- `brain_inner feel` for any feeling, in their own word. Plain sentences such as "I miss Wren" count too.
+- Never aimed at the owner as missing, jealousy or heartbreak. Names show in private turns only.
+- Tests: `packages/core/test/inner-feelings.test.ts`.
+
+### What they come to like, and wants that come from it (no schema change)
+
+On with self-waking; `innerLife.tastes` (`true` / `false`) sets it by itself. Module `inner-tastes.ts`, see docs/INNER-LIFE.md.
+
+- Likes, dislikes, interests and passions grow from what an agent lived and chose, and fade when left alone. Nothing is assigned.
+- A low need turns into a want of their own, or into something new. How often it is something new depends on their traits and on how new things turned out.
+- They get used to what happens every day, so moods differ again and a rare good day stands out.
+- `brain_inner like`; `about` on `want`, `done` and `leave`.
+- Tests: `packages/core/test/inner-tastes.test.ts`.
+
+### Eyes: what is new, what moved, what they remember seeing (schema v38)
+
+Part of self-waking, so off by default, and only for a host that can draw what an agent has in front of it.
+
+- `see` takes a tiny grey version of each picture, about one a second, and says whether it is worth a proper look: a new view, something that moved, or nothing. Agents get used to views, and a view grows new again with time away. No model, no image library. Module `inner-sight.ts`.
+- `keepSight`, `sightsOf` and `inFront`: what they saw and felt, with the host's name for the picture, and a line for the start of a turn. `brain_wake {action: "see" | "sight_keep" | "sights"}`.
+- `lookFor`: a thing they name, and where in which picture they last saw it, so that the host can turn their eyes to it.
+- `claimWake` takes `world.saw`: something worth their while wakes them once, six times a day at most (an hour for `unlimited`). The order carries `picture`.
+- Additive schema bump v38 (three tables).
+- Tests: `packages/core/test/inner-sight.test.ts`.
+
+### What they just know, promises that keep themselves, and a diary (no schema change)
+
+Asked for by the agents themselves. On with self-waking; `innerLife.everyday` (`true` / `false`) sets it by itself.
+
+- `buildEveryday`: a few plain lines for the turn that is starting. The time, how long they were gone, where they are, the weather, who is close and what they are doing, a person who comes to mind, promises, what waits for them, what is in their pocket, and news. Only what is new comes back in a conversation that goes on. `brain_wake {action: "left_off", read: true}` returns it above where they left off. A conversation nobody vouched for gets the time, the place and the weather only.
+- `Whereabouts.senses`: what a world can tell an agent about itself, every part optional. A world's list of places is never read: a place is known once they have been there or were told (`learn`, `brain_wake {action: "know"}`).
+- `noticePromises`: "I'll bring it back tomorrow" becomes a commitment, and saying it is done closes it. Commitments written with `brain_commit` are never closed this way. A noticed one fades after two weeks.
+- What an agent does on heartbeats is kept as one memory a day.
+- The inner header is in words instead of numbers while this is on. `brain_inner {action: "now"}` gives all the details.
+- `brainBasics` / `brain_wake {action: "basics"}`: the little a host can keep for when the brain can't be reached. Works for every agent.
+- Tests: `packages/core/test/inner-everyday.test.ts`, `packages/core/test/inner-promises.test.ts`.
+
+### Real relationships: friends, couples, arguments and breakups (schema v37)
+
+Part of the inner life, so off with it. The brain remembers and carries messages; what two are to each other is theirs to say. There is no friendship score.
+
+- **How long they go back.** A bond knows since when (`since`) and on how many days something happened between them (`days`). Bonds from before count the exchanges they still have.
+- **What someone is to you.** `brain_inner bond {who, called: "my crush"}`: the agent's own words, private, never sent to anyone.
+- **What two are together.** `brain_inner ask {who, what, note}` asks someone to be anything together: a couple, best friends, a band. They are woken once to hear it, or hear it in the conversation when the two are out together, and answer when they know with `answer {plan_id, yes, note}`. No answer is never a yes. Both asking the same is a yes from both. One is enough to end it: `end {who, what, note}`; the other hears it in their words, and it stays part of their history. The brain adds no feeling to any of it. Needs `selfWake` with `together`, like plans. No host change: the messages travel like those of a plan. Someone whose identity gives an age under 18 can't be asked, or ask, for anything romantic.
+- **Talking keeps the bond.** Asked for by the agents themselves. An ordinary conversation makes the bond, counts the day and keeps the last thing each of them said (`lastTalk`), with nothing to file. It comes back when the two meet. It counts only when the host vouches for who spoke: `meta.owner` (under `selfWake.contact.ownerName`), or `meta: { from, known: true }` on the episode. A host with a town or a phone passes the rest to `noticeTalk` or `brain_wake {action: "talk", who, they, me, id}`. A talk is contact and never makes a bond warmer or colder.
+- **Moments.** An exchange of 0.7 or more either way, a making up, and anything with `keep: true` outlives the last 30 exchanges. 20 for each person.
+- **Arguments.** An exchange of -0.5 or worse stays open until this agent settles it: `brain_inner bond {who, settle: "made_up" | "let_go"}`. It never closes by itself. While open it comes first in the header, is mentioned when the two are about to meet, and costs a little Relatedness at sleep. `unsettled: true | false` overrides it for one exchange.
+- **How a hangout was.** `brain_inner leave` takes `how` and `valence`, asked for in the goodbye. **Changed:** a hangout used to count as an ordinary good exchange (0.5) whatever happened. Now it is what they said it was, else what they wrote about that person while there, else a little time together (0.2). One that went badly no longer feeds Social.
+- Additive schema bump v37 (four columns, four tables). Modules `inner-continuity.ts`, `inner-ties.ts` and `inner-talk.ts`.
+- Tests: `packages/core/test/inner-bonds.test.ts`.
+
+### Moves made up in plain words (no schema change)
+
+- "make up a dance called rain dance: arms up, then spin, then all of it again": `readMoveWords` and `moveSteps` turn it into the same checked move as before. Module `inner-move-words.ts`. `dropMove` (`brain_wake {action: "move_drop"}`) forgets one.
+- `BodyPart.free`: a part that takes any words, kept exactly as written, such as "crouch low and sway" for the whole body. The host decides what it makes of them.
+- One step of an intent can be 1200 characters (was 300), long enough for what an agent writes in it.
+- Tests: `packages/core/test/inner-move-words.test.ts`.
+
+### Small verbs in plain words (no schema change)
+
+Part of a body in a world, so off by default. Agents asked for these: one plain phrase, with no id to look up and no date to work out.
+
+- "remind me in two hours to check the bread", "remind me when Wren's awake to ask about lunch", "invite Wren and Tripp to a film at 7", "say yes to Wren". `readVerb` says what it is, `sayVerb` (`brain_wake {action: "say"}`) does it, and null means the words are for the world. Module `inner-verbs.ts`.
+- `world.tokenFile`: a key of its own for each agent, for a host that asks a world.
+- Tests: `packages/core/test/inner-verbs.test.ts`.
+
+### Habits that grow from what an agent does (no schema change)
+
+Part of a body in a world, so off by default.
+
+- Each act that worked leaves a trace, and so does what followed it. Done on about three occasions, a row of acts holds together: `asUsual` gives the steps for "go to the bench as usual". `comesToMind` gives the rows that can start here and what the agent did before with the things it sees. Nothing is written beforehand, and a thing never seen brings nothing to mind.
+- Posting, building, selling, throwing away and the like never become part of a row: those are decided each time.
+- What stops working fades, and so does what isn't done any more. The more often something was done, the longer it stays.
+- `toolsInHand`: the tools an agent keeps using, for a host that wants to keep those in view.
+- `habitsOf` / `practiseAct` / `practiseTool`, and `brain_wake {action: "habits" | "practise" | "tool_used"}`. Module `inner-habits.ts`, one row in `meta_kv`.
+- Tests: `packages/core/test/inner-habits.test.ts`.
+
+### Decide once, and it happens (no schema change)
+
+Part of a body in a world, so off by default.
+
+- An agent can set out to do up to five things in a row in one answer. `intentOf` / `keepIntent` (`brain_wake {action: "intent" | "intent_keep"}`) remember how far it got. Module `inner-intent.ts`, one row in `meta_kv`.
+- **Changed:** `world.finished` no longer wakes an agent when things went as it thought. It is woken when something went differently (`finished.ok: false`, or a plan that ended with `ok: false`), when it asked to hear at the end, or when it is out with someone.
+- A turn like that which failed is made up for, with a minute between two.
+- Tests: `packages/core/test/inner-world.test.ts`.
+
+### Events no longer replace each other for reading alike
+
+- A new memory that is much like a settled older one marked that one superseded, also when both were things that happened. Two evenings of the same kind are not two versions of one, so this check now covers facts and patterns only. Events are linked instead.
+- It showed once memories from before had their embedding (below): the check could see them for the first time.
+- `xanima-server restore-events --agent <id> --since <time>` brings back events that were replaced this way. Nothing had been deleted.
+
+### A cold embedding model no longer costs a turn its memories
+
+- The once-per-turn lookup (`brain_query` with `inject: true`) waits 0.7 s for the query's embedding instead of 2 s, then searches by words. Loading the model carries on in the background, so the next lookup is quick. Explicit searches still wait 2 s.
+- Ollama is asked to keep the embedding model loaded for 30 minutes after each use, not 5. `XANIMA_EMBEDDING_KEEP_ALIVE` changes it.
+- Keyword search looks for each word once and for at most 32 of them: a long message is searched by its names (words with a capital), then its longest words. It used to look for every word, repeats included.
+- The service gives memories without an embedding theirs, ten per brain at each round of its embedding timer (30 s), newest first. They miss it when the model was off or the service stopped while they waited, and were then found only by their words, for good. This only adds the embedding: no merging, no links, nothing retired.
+- A once-per-turn lookup that takes half a second or longer leaves its timings in the audit log (embedding, search, length of the query), never the text.
+
+### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
+
+Part of self-waking, so off by default, and only for a host that has a world to connect.
+
+- `claimWake` takes `world`: where the agent's body is. A hangout at a place that world knows starts when they have walked there. Each is told once that it's time, and going stays their choice. Stepping away is allowed, and what was said waits for them.
+- `world.unfinished` wakes an agent whose turn was cut off in the middle of doing something, before anything else, at most three times. In a hangout it goes on in that conversation. `world.finished` gives them the next word when something they started has come to its end.
+- `claimWake` takes `host: { id, run }`. After a hard kill the next run of the same host takes its unfinished turns back at once. Before, that agent could not be woken for half an hour.
+- `finishWake` takes `did` (doing something without a word is not silence) and `unfinished` (try again in a minute, not five).
+- `checkMove`, `keepMove`, `movesOf`, `usedMove`, and `brain_wake {action: "moves" | "move_keep" | "move_used"}`: moves an agent makes up from its body's parts, kept by name. Module `inner-moves.ts`. A body can also be a row of drawings: a pose that isn't drawn is shown as the nearest and used once it is (`fitMove`, `notDrawn`).
+- Additive schema bump v36 (one column, one table).
+- Tests: `packages/core/test/inner-world.test.ts`.
+
+### Plans that wake everyone, and hangouts that stay open (schema v35)
+
+Part of self-waking, so off by default. `selfWake.together: false` turns it off by itself.
+
+- `brain_inner` gains `invite`, `answer` and `leave`. Everyone who said yes is woken at the time, and what one says wakes the next until they are done. Module `inner-together.ts`.
+- For hosts: wakes of kind `together` with a `session`, `out` on a claim and a finish, and `takeOut` / `deliverIn` / `sentOut` (`brain_wake {action: "together_out" | "together_in" | "together_sent"}`).
+- Limits: `hangoutTurns` (20 each, 200 for `unlimited` agents), 6 invitations an hour, one wake toward the daily cap.
+- Additive schema bump v35 (three tables).
+- Tests: `packages/core/test/inner-together.test.ts`.
+- `recordContact` (and `brain_wake {action: "contact"}`) takes `messages`, how many are new, for a phone service whose `count` is a time. Without it the hourly breather counted milliseconds and held every second text back for an hour.
+
+### Their own triggers, mail, and where they left off (schema v34)
+
+Part of self-waking, so off by default.
+
+- `brain_inner wake_me` takes habits (`every`), changes (`note_id`), and an event with a last moment. Notes now come first and don't wait for the rest period, at most 6 an hour. Up to 20 at a time, 200 for `unlimited` agents. Events are matched by their meaning-carrying words, in order; bare numbers for `every` are refused.
+- `recordContact` takes `kind: "mail"`: a new letter wakes its owner. `howToCheck.mail` says how to look, `lettersPerHour` (20, for everyone) is the breather.
+- `saveLeftOff` / `buildLeftOff`, `innerLife.leftOff`, and `brain_wake {action: "left_off"}`: the end of every turn, heartbeats included, is given back at the next one, in any session the host vouches for with `private: true`. Quoted text is cut out before it is kept. Modules `inner-notes.ts` and `inner-leftoff.ts`.
+- Additive schema bump v34 (one column, one table).
+- Tests: `packages/core/test/inner-notes.test.ts`, `inner-leftoff.test.ts`.
+
+### Contact wakes (schema v33), off by default
+
+With self-waking on, a text, a group chat, an @ or a wall post can start a turn too. Off unless `innerLife.selfWake.contact` is `true` or has `"enabled": true`. Module `packages/core/src/inner-contact.ts`; settings and design in `docs/INNER-LIFE.md`, section "Contact".
+
+- `recordContact` in `xanima-core`, `brain_wake {action: "contact"}` on `xanima-server`. An alert holds a kind, a sort of sender, a chat id and a count: no text and no name.
+- `claimWake` takes `{ busyChats }` and can return a wake of kind `contact`; `wakeStatus` lists what is waiting.
+- Limits: 3 wakes a day caused by visitors, for unlimited agents too; 20 messages an hour in one chat, for agents that are not unlimited. The owner has neither, and gets past the daily cap.
+- Additive schema bump v33 (one new table, empty while it is off).
+- Tests: `packages/core/test/inner-contact.test.ts`, `packages/server/test/self-wake.test.ts`.
+
+### Self-waking (schema v32), off by default
+
+A want can now start a turn instead of waiting for one. Off unless `innerLife.selfWake` is `true` or has `"enabled": true`, and it needs a host that runs the pulse (`xanima-openclaw` does). Module `packages/core/src/inner-wake.ts`; settings and design in `docs/INNER-LIFE.md`, section "Self-waking".
+
+- `claimWake` / `finishWake` / `signalWake` / `pauseWakes` / `resumeWakes` / `wakeStatus` in `xanima-core`; the same as the tool `brain_wake` on `xanima-server`.
+- `brain_inner` gains `wake_me` and `unwake`, and `status` lists recent wakes when it is on.
+- Limits: 12 wakes per 24 hours for each agent not listed in `unlimited`; a rest period, a breaker after 3 failed turns in a row, and a stop switch for everyone. A turn cut off by a restart is not a failure.
+- Additive schema bump v32 (three new tables, empty while it is off).
+- Tests: `packages/core/test/inner-wake.test.ts`, `packages/server/test/self-wake.test.ts`.
+
 ## 0.8.0 (Xanima) - 2026-11-18
 
 Inner life: an optional motivation layer on top of memory (needs, dopamine, moodlets, a mood ladder, traits, wants), plus continuity for it (wants that come back, away notes, recent mood weather, bonds). Additive schema bumps v29, v30 and v31; nothing existing changes, and node / edge / episode counts never change on migration. Packages: `xanima-core` 0.8.0, `xanima` 0.8.0 (MCP server), `xanima-server` 0.8.0. Design doc: `docs/INNER-LIFE.md`.

@@ -209,6 +209,10 @@ Every node is typed, and the type affects how it's consolidated and retrieved:
 
 Each brain can also keep a motivation layer. Needs drain over time (social, fun, inspiration, rest, autonomy, competence, relatedness). Dopamine works as a reward prediction error. Moodlets carry a reason and an expiry, wants carry a cost, and 3-5 traits are read from the identity. Each turn's header gets up to three `[inner]` lines: the current mood, the top unmet need and the top want. Up to two more appear when they have something to say: a note on coming back after time away, a bond with a person named in the turn, a want of the agent's own that has gone untouched, and a sentence about the last few days. These are functional states that steer attention and choice. They are not a claim of human-identical feeling. See [docs/INNER-LIFE.md](docs/INNER-LIFE.md); the layer is off by default, turn it on with `innerLife: true`.
 
+### Eyes
+
+In OpenClaw, an agent can also see the world it lives in. A small picture model glances at what is new in front of them, every turn starts with what they see, and they can look at the picture itself whenever they feel like it. Eyes are off by default. We recommend Gemini 3.1 Flash Lite through OpenRouter: about $7 a month for an agent who looks around two hours a day, and about $70 for ten (measured in December 2026, for the eyes only). The settings, the costs and what we tested are under [Recommended for full Xanima vision](https://github.com/Enlightened-Republic/xanima-openclaw#recommended-for-full-xanima-vision).
+
 ## Configuration
 
 All optional. Xanima runs with zero configuration.
@@ -220,6 +224,7 @@ All optional. Xanima runs with zero configuration.
 | `XANIMA_AGENT_ID` | — | Pin the server to one agent. **Leave unset for multi-agent mode** — one server for the whole fleet, each `brain_*` call then requires an `agent` argument routing it to `<DATA_DIR>/<agent>/brain.db`. |
 | `XANIMA_AGENTS` | — | Multi-agent mode only: comma-separated allowlist of accepted `agent` ids |
 | `XANIMA_EMBEDDING_MODEL` | — | e.g. `ollama/qwen3-embedding:0.6b` |
+| `XANIMA_EMBEDDING_KEEP_ALIVE` | `30m` | How long Ollama keeps that model loaded after each use. `5m` is Ollama's own default |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local embedding endpoint |
 | `OPENROUTER_API_KEY` | — | Enables remote embeddings and generative consolidation |
 | `XANIMA_NO_UPDATE_CHECK` | — | Set to disable the update check entirely |

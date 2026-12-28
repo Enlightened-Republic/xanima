@@ -12,6 +12,19 @@ import { getDb, closeDb } from "../src/db.js";
 function fresh(): string { return `test-${randomUUID().slice(0, 8)}`; }
 
 describe("nodes", () => {
+  it("a long message is searched by its names and its longest words, each once", () => {
+    const id = fresh();
+    writeNode(id, "semantic", "Mila", "Mila paints boats", {});
+    writeNode(id, "semantic", "greenhouse", "the greenhouse needs watering", {});
+    writeNode(id, "semantic", "zq7", "zq7 is a short word nobody would miss", {});
+    const filler = Array.from({ length: 300 }, (_, i) => `filler${i % 60}`).join(" ");
+    const labels = ftsSearchNodes(id, `${filler} zq7 yesterday Mila was in the greenhouse`, 10).map((n) => n.label);
+    expect(labels).toEqual(expect.arrayContaining(["Mila", "greenhouse"]));
+    expect(labels).not.toContain("zq7");
+    expect(ftsSearchNodes(id, "is zq7 around", 10).map((n) => n.label)).toContain("zq7"); // a short message is searched in full
+    closeDb(id);
+  });
+
   it("writeNode creates node with correct fields", () => {
     const id = fresh();
     const nodeId = writeNode(id, "semantic", "test label", "test content", { importance: 0.7 });

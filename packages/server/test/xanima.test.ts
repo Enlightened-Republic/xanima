@@ -37,6 +37,17 @@ async function cli(args: string[], env: Record<string, string> = cleanEnv()) {
 }
 
 describe("belief tools on the service", () => {
+  it("brain_supersede keeps where the new version came from", async () => {
+    const h = await startService();
+    try {
+      const tok = h.mint("fern", ["read", "write"]);
+      const id = nodeIdFrom((await tool(h.url, tok, "brain_write", { type: "semantic", label: "Pond", content: "The pond is behind the mill", source_type: "self_observation" })).text);
+      const newId = /new node (\S+)/.exec((await tool(h.url, tok, "brain_supersede", { old_node_id: id, new_content: "The pond is behind the church", source_type: "tool" })).text)![1]!;
+      const hits = JSON.parse((await tool(h.url, tok, "brain_query", { query: "pond", format: "json", scope: "private" })).text).results;
+      expect(hits.find((r: { id: string }) => r.id === newId)).toMatchObject({ source_type: "tool" });
+    } finally { await h.stop(); }
+  });
+
   it("write metadata, JSON belief fields, supersede with reason, retract, as_of, brain_status", async () => {
     const h = await startService();
     try {
@@ -88,7 +99,7 @@ describe("belief tools on the service", () => {
       expect(st.brains[0].nodes).toMatchObject({ retracted: 1, superseded: 1 });
       expect(st.brains[0].injection.estimatedTokens).toBeGreaterThan(0);
       const stText = (await tool(h.url, tok, "brain_status", { visibility: "private" })).text;
-      expect(stText).toMatch(/^\[private\] Brain status \(schema v31\)/);
+      expect(stText).toMatch(/^\[private\] Brain status \(schema v38\)/);
 
       // audit carries reasons but never content
       const audit = readFileSync(h.cfg.auditFile, "utf8");
@@ -176,7 +187,7 @@ describe("xanima-server migrate (copy ~/.sharpwave → ~/.xanima)", () => {
       expect(paths).toEqual([...(HAVE_SNAPSHOT ? ["main/brain.db"] : []), "service/brains/gano/brain.db", "service/brains/shared/brain.db"].sort());
       for (const b of j.brains) {
         expect(b.ok).toBe(true);
-        expect(b.after).toMatchObject({ nodes: b.before.nodes, edges: b.before.edges, episodes: b.before.episodes, schema: 31 });
+        expect(b.after).toMatchObject({ nodes: b.before.nodes, edges: b.before.edges, episodes: b.before.episodes, schema: 38 });
         expect(b.integrity).toBe("ok");
       }
       const gano = j.brains.find((b: { path: string }) => b.path.includes("gano"));
