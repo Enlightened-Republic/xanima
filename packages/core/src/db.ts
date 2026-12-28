@@ -395,7 +395,7 @@ function initSchema(db: Database.Database): void {
 }
 
 /** Current brain.db schema version (v19 = Xanima 0.1.0 belief metadata, v20 = 0.2.0 decisions + goals, v21 = 0.2.0 draft expiry / note acks / lesson merges). */
-export const SCHEMA_VERSION = 31;
+export const SCHEMA_VERSION = 38;
 
 /**
  * v19 — Xanima 0.1.0 belief metadata. Additive only (ADD COLUMN with constant
@@ -1031,6 +1031,240 @@ export function migrateV31(db: Database.Database): void {
   `);
 }
 
+/**
+ * v32 - inner life, self-waking (inner-wake.ts). Additive only: three new tables, unused
+ * while innerLife.selfWake is off.
+ *   - inner_wakes       one row per wake: what for, how strong against which line, how it went
+ *   - inner_wake_notes  "wake me when" notes the agent set itself, by time or by event
+ *   - inner_wake_state  singleton: the stop switch and the failed-turns count
+ */
+export function migrateV32(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_wakes (
+      id       TEXT PRIMARY KEY,
+      kind     TEXT NOT NULL,
+      key      TEXT NOT NULL,
+      reason   TEXT NOT NULL,
+      urge     REAL NOT NULL,
+      line     REAL NOT NULL,
+      at       INTEGER NOT NULL,
+      status   TEXT NOT NULL,
+      ended_at INTEGER,
+      error    TEXT
+    );
+    CREATE INDEX IF NOT EXISTS inner_wakes_at ON inner_wakes(at);
+    CREATE INDEX IF NOT EXISTS inner_wakes_key ON inner_wakes(key, at);
+    CREATE TABLE IF NOT EXISTS inner_wake_notes (
+      id         TEXT PRIMARY KEY,
+      what       TEXT NOT NULL,
+      due_at     INTEGER,
+      on_event   TEXT,
+      created_at INTEGER NOT NULL,
+      ready_at   INTEGER,
+      closed_at  INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS inner_wake_state (
+      id            TEXT PRIMARY KEY DEFAULT 'singleton',
+      paused_at     INTEGER,
+      paused_reason TEXT,
+      failures      INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+}
+
+/**
+ * v33: contact (inner-contact.ts). One row per chat, feed or wall an agent has been alerted
+ * about: how many messages it has received there and how many it has been told of. No message
+ * and no name is kept. Additive; empty while the feature is off.
+ */
+export function migrateV33(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_wake_contacts (
+      key       TEXT PRIMARY KEY,
+      kind      TEXT NOT NULL,
+      sender    TEXT NOT NULL,
+      chat      TEXT NOT NULL,
+      count     INTEGER NOT NULL,
+      told      INTEGER NOT NULL DEFAULT 0,
+      held      INTEGER NOT NULL DEFAULT 0,
+      ready_at  INTEGER NOT NULL,
+      window_at INTEGER NOT NULL,
+      window_n  INTEGER NOT NULL
+    );
+  `);
+}
+
+/**
+ * v34: habits (a note may say how often it comes back, inner-notes.ts) and where they left off
+ * (inner-leftoff.ts): the end of the last turn in each session. Additive.
+ */
+export function migrateV34(db: Database.Database): void {
+  try { db.exec("ALTER TABLE inner_wake_notes ADD COLUMN every TEXT"); } catch { /* already there */ }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_left_off (
+      session_key TEXT PRIMARY KEY,
+      at          INTEGER NOT NULL,
+      said        TEXT NOT NULL,
+      feeling     TEXT NOT NULL DEFAULT '',
+      done        INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+}
+
+export function migrateV35(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_meetups (
+      id         TEXT PRIMARY KEY,
+      what       TEXT NOT NULL,
+      place      TEXT NOT NULL DEFAULT '',
+      at         INTEGER NOT NULL,
+      host       INTEGER NOT NULL,
+      mine       TEXT NOT NULL,
+      people     TEXT NOT NULL,
+      told       INTEGER NOT NULL DEFAULT 0,
+      touched_at INTEGER NOT NULL,
+      opened_at  INTEGER,
+      turns      INTEGER NOT NULL DEFAULT 0,
+      last_said  TEXT NOT NULL DEFAULT '',
+      quiet      INTEGER NOT NULL DEFAULT 0,
+      leaving    INTEGER NOT NULL DEFAULT 0,
+      ready_at   INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS inner_meet_lines (
+      id       TEXT PRIMARY KEY,
+      meetup   TEXT NOT NULL,
+      who      TEXT NOT NULL,
+      kind     TEXT NOT NULL,
+      text     TEXT NOT NULL DEFAULT '',
+      at       INTEGER NOT NULL,
+      given_to TEXT
+    );
+    CREATE TABLE IF NOT EXISTS inner_meet_out (
+      id      TEXT PRIMARY KEY,
+      to_name TEXT NOT NULL,
+      body    TEXT NOT NULL,
+      at      INTEGER NOT NULL
+    );
+  `);
+}
+
+/**
+ * v36: a body in a world. Moves an agent made up (inner-moves.ts), and which run of the host a
+ * wake belongs to, so a turn that died with its host is known to be over. Additive.
+ */
+export function migrateV36(db: Database.Database): void {
+  try { db.exec("ALTER TABLE inner_wakes ADD COLUMN host TEXT"); } catch { /* already there */ }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_moves (
+      id         TEXT PRIMARY KEY,
+      key        TEXT NOT NULL UNIQUE,
+      name       TEXT NOT NULL,
+      like_words TEXT NOT NULL DEFAULT '',
+      steps      TEXT NOT NULL,
+      made_at    INTEGER NOT NULL,
+      uses       INTEGER NOT NULL DEFAULT 0,
+      last_at    INTEGER
+    );
+  `);
+}
+
+/**
+ * v37: relationships that last. On how many days two were together (NULL until counted from the
+ * exchanges that are there), what someone is to this agent, the moments that are kept, what is
+ * unsettled (inner-continuity.ts), what two are to each other (inner-ties.ts), their last talks (inner-talk.ts), and how a hangout
+ * was for this agent (inner-together.ts). Additive.
+ */
+export function migrateV37(db: Database.Database): void {
+  const add = (table: string, col: string) => { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`); } catch { /* already there */ } };
+  add("inner_bonds", "days INTEGER");
+  add("inner_bonds", "called TEXT");
+  add("inner_meetups", "how TEXT");
+  add("inner_meetups", "felt REAL");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_bond_moments (
+      id      INTEGER PRIMARY KEY AUTOINCREMENT,
+      bond_id TEXT NOT NULL,
+      what    TEXT NOT NULL,
+      valence REAL NOT NULL,
+      at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_moments_bond ON inner_bond_moments(bond_id, at);
+    CREATE TABLE IF NOT EXISTS inner_bond_rifts (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      bond_id    TEXT NOT NULL,
+      what       TEXT NOT NULL,
+      hurt       REAL NOT NULL,
+      at         INTEGER NOT NULL,
+      settled_at INTEGER,
+      how        TEXT
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_rifts_bond ON inner_bond_rifts(bond_id, settled_at);
+    CREATE TABLE IF NOT EXISTS inner_bond_ties (
+      id          TEXT PRIMARY KEY,
+      bond_id     TEXT NOT NULL,
+      peer        TEXT,
+      what        TEXT NOT NULL,
+      note        TEXT NOT NULL DEFAULT '',
+      state       TEXT NOT NULL,
+      at          INTEGER NOT NULL,
+      since       INTEGER,
+      ended_at    INTEGER,
+      ended_by_me INTEGER NOT NULL DEFAULT 0,
+      news        INTEGER NOT NULL DEFAULT 0,
+      given_to    TEXT
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_ties_bond ON inner_bond_ties(bond_id);
+    CREATE TABLE IF NOT EXISTS inner_bond_talks (
+      id      INTEGER PRIMARY KEY AUTOINCREMENT,
+      bond_id TEXT NOT NULL,
+      they    TEXT,
+      me      TEXT,
+      at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS inner_bond_talks_bond ON inner_bond_talks(bond_id, at);
+  `);
+}
+
+/**
+ * v38: sight (inner-sight.ts). Views an agent knows by heart, what was before their eyes last, and
+ * what they saw that they kept. The pictures themselves stay with the host. Additive.
+ */
+export function migrateV38(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inner_views (
+      id       TEXT PRIMARY KEY,
+      place    TEXT NOT NULL DEFAULT '',
+      sig      BLOB NOT NULL,
+      seen     INTEGER NOT NULL DEFAULT 0,
+      first_at INTEGER NOT NULL,
+      last_at  INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_inner_views_place ON inner_views(place);
+    CREATE TABLE IF NOT EXISTS inner_eyes (
+      id        INTEGER PRIMARY KEY CHECK (id = 1),
+      grey      BLOB NOT NULL,
+      view      TEXT,
+      place     TEXT NOT NULL DEFAULT '',
+      at        INTEGER NOT NULL,
+      looked_at INTEGER NOT NULL DEFAULT 0,
+      stirs     INTEGER NOT NULL DEFAULT 0,
+      usual     REAL NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS inner_sights (
+      id      TEXT PRIMARY KEY,
+      view    TEXT,
+      place   TEXT NOT NULL DEFAULT '',
+      what    TEXT NOT NULL,
+      felt    TEXT NOT NULL DEFAULT '',
+      picture TEXT,
+      things  TEXT NOT NULL DEFAULT '[]',
+      at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_inner_sights_at ON inner_sights(at);
+    CREATE INDEX IF NOT EXISTS idx_inner_sights_view ON inner_sights(view);
+  `);
+}
+
 function runMigrations(db: Database.Database): void {
   const TARGET = SCHEMA_VERSION;
   const row = db.prepare("SELECT version FROM schema_version LIMIT 1").get() as { version: number } | undefined;
@@ -1346,6 +1580,27 @@ function runMigrations(db: Database.Database): void {
   }
   if (current < 31) {
     migrateV31(db);
+  }
+  if (current < 32) {
+    migrateV32(db);
+  }
+  if (current < 33) {
+    migrateV33(db);
+  }
+  if (current < 34) {
+    migrateV34(db);
+  }
+  if (current < 35) {
+    migrateV35(db);
+  }
+  if (current < 36) {
+    migrateV36(db);
+  }
+  if (current < 37) {
+    migrateV37(db);
+  }
+  if (current < 38) {
+    migrateV38(db);
   }
 
   // Refresh FTS5 update triggers to include the WHEN clauses (code-2 F1.3). Old triggers

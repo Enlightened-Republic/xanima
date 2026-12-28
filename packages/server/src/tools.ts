@@ -33,6 +33,7 @@ import {
   setFocus, readFocus, describeFocus, tickFocus, applyInjectionControls, injectionCategories,
   IDENTITY_TOOL_NAME, dispatchIdentityTool, identityConfig,
   innerTurnHeader,
+  dispatchWakeTool,
 } from "xanima-core";
 import { ROOM_SERVICE_TOOLS, ROOM_SERVICE_TOOL_NAMES, FOCUS_SERVICE_TOOL, callRoomTool, subscribedRoomItems, roomStatusLines, roomConflictText } from "./rooms-tools.js";
 import { join as joinPath } from "node:path";
@@ -100,6 +101,8 @@ function withProps(name: string, extra: Record<string, unknown>, drop: string[] 
 }
 
 export const TURN_CONTEXT_TOOL = "brain_turn_context";
+/** Host plumbing for self-waking (innerLife.selfWake): the plugin's pulse asks, starts the turn, and reports back. */
+export const WAKE_TOOL = "brain_wake";
 const CONTINUITY_READ_ONLY = new Set(CONTINUITY_READ_ONLY_TOOLS);
 
 /** Published tool list (order is stable). */
@@ -143,6 +146,52 @@ export const SERVICE_TOOLS = [
       ack_note_id: { type: "integer", description: "Mark this alignment note delivered (it was injected into a prompt that produced a real reply)." },
       ack_note_ids: { type: "array", items: { type: "integer" }, description: "Mark these offered notes delivered (alignment note + commitment nudge)." },
     } },
+  },
+  {
+    name: WAKE_TOOL,
+    description: "Plugin plumbing for self-waking (innerLife.selfWake, off by default): claim asks whether anything in your private brain is strong enough to wake for and returns the wake with its prompt, or why not; finish reports how that turn went (wake_id, ok, text or error); contact says the agent has something unread (a text, a group chat, an @, a wall post: only what kind and from whom in general, never the message), so the next claim wakes it (innerLife.selfWake.contact, off by default); talk says the agent and someone the host can vouch for said something to each other, so their bond keeps the last words by itself; felt says something the host knows for sure happened between this agent and someone (who, kind: liked_back, asked_out, turned_down or stood_up, id), so it lands in them; posted says the agent put something on a feed (id, text), after which its answers come in news with re; signal says something happened that a \"wake me when\" note may wait for; left_off keeps the end of a turn (session, text, then done) and gives it back at the next one, after what the agent just knows: time, place, feelings, promises (read); basics is the little a host keeps for when the brain can't be reached: who the agent is, where it was, with what, its people and promises (for its private conversations only); know tells it about places and things it may know; together_out / together_sent / together_in carry plans and what is said in a hangout from one agent's brain to another's; moves / move_keep / move_used list, keep and count the moves the agent made up for its body in a world; see says whether a picture from the agent's own eyes is worth a proper look, sight_keep keeps what they saw, sights lists that, look_for says where they last saw a thing they name; stop / start is this agent's switch; status lists the last wakes. JSON. Needs the write scope.",
+    inputSchema: { type: "object" as const, properties: {
+      action: { type: "string", enum: ["claim", "finish", "contact", "talk", "felt", "posted", "signal", "left_off", "basics", "know", "together_out", "together_sent", "together_in", "moves", "move_keep", "move_used", "see", "sight_keep", "sights", "look_for", "stop", "start", "status"] },
+      wake_id: { type: "string", description: "finish: the id claim returned." },
+      who: { type: "string", description: "talk, felt: the other one's name. Only a name the host can vouch for." },
+      they: { type: "string", description: "talk: what the other one said." },
+      me: { type: "string", description: "talk: what this agent said to them." },
+      id: { type: "string", description: "talk, felt, posted: the id of what was heard or happened, or of the post. The same one never counts twice." },
+      ok: { type: "boolean", description: "finish: the turn completed." },
+      text: { type: "string", description: "finish: the agent's reply (read only to tell acting from letting it pass). left_off: what it said. posted: what the post says." },
+      session: { type: "string", description: "left_off: the host conversation." },
+      at: { type: "number", description: "posted: when it was posted, in ms, if not just now." },
+      gone: { type: "boolean", description: "posted: the post can't be looked at any more, so no answer means nothing." },
+      done: { type: "boolean", description: "left_off: the turn ended by itself." },
+      read: { type: "boolean", description: "left_off: return the \"where you left off\" block for a turn that is starting, instead of saving." },
+      fresh: { type: "boolean", description: "left_off with read: the conversation starts with nothing in view." },
+      private: { type: "boolean", description: "left_off with read: nobody but the agent and its owner can hear this conversation. Without true, only the time, the place and the weather are returned." },
+      error: { type: "string", description: "finish: why the turn failed." },
+      about: { type: "string", description: "left_off with read: what this turn is about, to bring to mind who and what is named in it. sights: only what has one of these words in it. look_for: the thing they have in mind." },
+      news: { type: "array", items: { type: "object" }, description: "left_off with read: what the host noticed for the agent, [{ id, what, says?, from?, fromId?, kind?: reply | reaction | mention | post, re?: the id of their post, n? }]. Each id is told once. Leave news out when you could not look; [] means you looked and there was nothing. fromId only when the host is sure who said it: it then counts as talking with them." },
+      items: { type: "array", items: { type: "object" }, description: "know: [{ kind: place | thing, name, note }]." },
+      interrupted: { type: "boolean", description: "finish, with ok false: the host was stopped or restarted under the turn, so it does not count as a failure." },
+      ids: { type: "array", items: { type: "string" }, description: "together_sent: the messages that were carried over." },
+      lost: { type: "boolean", description: "together_sent: nobody by that name can be reached." },
+      message: { type: "object", description: "together_in: { id, from, fromName, to, body } as together_out gave it, with who it is from." },
+      event: { type: "string", description: "signal: what happened, in the words a note would use." },
+      reason: { type: "string", description: "stop: why." },
+      kind: { type: "string", enum: ["text", "group", "mail", "mention", "wall"], description: "contact: what is waiting." },
+      from: { type: "string", enum: ["owner", "citizen", "visitor"], description: "contact: what kind of sender." },
+      chat: { type: "string", description: "contact: which chat, feed or wall, as an opaque id." },
+      count: { type: "integer", minimum: 1, description: "contact: messages the agent has received there, ever. A higher number is news." },
+      messages: { type: "integer", minimum: 1, description: "contact: how many messages are new, when count is a time and not a tally." },
+      busy_chats: { type: "array", items: { type: "string" }, description: "claim: group chats another agent is answering right now." },
+      world: { type: "object", description: "claim: where the agent's body is, { place, moving, places, unfinished?: { id, what }, finished?: { id, what }, senses?, saw?: { id, what, picture? } }. left_off with read takes it too." },
+      view: { type: "object", description: "see: { grey, place?, moving?, blocked? }. grey is the picture at 32 x 24, light 0 to 255, row by row." },
+      sight: { type: "object", description: "sight_keep: { what, felt?, picture?, place?, view?, things?: [{ what, x, y }] }, x and y from 0 to 1. picture is where the host keeps it, view is what see returned." },
+      host: { type: "object", description: "claim: { id, run } of the host. Turns of an earlier run of the same host are over." },
+      did: { type: "boolean", description: "finish: they did something in the world with this answer." },
+      unfinished: { type: "boolean", description: "finish, with ok false: something is half done in the world, so ask them again soon." },
+      name: { type: "string", description: "move_keep / move_used: the move." },
+      like: { type: "string", description: "move_keep: what it is meant to look like, in the agent's words." },
+      steps: { type: "array", items: { type: "object" }, description: "move_keep: the steps, as the host's check returned them." },
+    }, required: ["action"] },
   },
   {
     name: "brain_seed",
@@ -552,6 +601,15 @@ export async function callTool(ctx: ToolContext, name: string, rawArgs: Record<s
       if (!r) return err(`unknown tool: ${name}`);
       if (needsAdmin || name === "brain_export_soul") ctx.audit.append({ agentId: p.agentId, tool: name, brain, nodeId: null, outcome: r.isError ? "error" : "ok", detail: String(args["action"] ?? args["profile"] ?? args["mode"] ?? "") });
       return r.isError ? { text: r.text, isError: true } : ok(r.text);
+    }
+    if (name === WAKE_TOOL) {
+      if (!has(p, "write")) return err(`forbidden — ${name} needs the write scope`);
+      if (args["visibility"] === "shared") return err(`${name} works on your private brain only`);
+      const brain = ctx.brains.privateBrain(p.agentId);
+      const r = await ctx.brains.write(brain, () => dispatchWakeTool(brain, cfg, args));
+      const act = String(args["action"] ?? "");
+      if (act === "stop" || act === "start" || /"wake":\{/.test(r.text)) ctx.audit.append({ agentId: p.agentId, tool: name, brain, nodeId: null, outcome: "ok", detail: act });
+      return r.isError ? err(r.text) : ok(r.text);
     }
     if (CONTINUITY_TOOL_NAMES.includes(name) || name === TURN_CONTEXT_TOOL) {
       const needs: Scope = CONTINUITY_READ_ONLY.has(name) ? "read" : "write";
