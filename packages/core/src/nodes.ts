@@ -666,6 +666,23 @@ const FTS_STOPWORDS = new Set([
   "tell", "know", "anything", "something", "everything",
 ]);
 
+/** The most words one keyword search looks for. */
+const FTS_MAX_TERMS = 32;
+
+/** The words of a query worth looking for, each once. A long message (a pasted page, a wake-up note) is searched by its
+ *  names, meaning words written with a capital, and then by its longest words. Every word's matches are ranked together, so
+ *  looking for all of them made a long message take many times as long as a question. */
+function searchTerms(query: string): string[] {
+  const named = new Map<string, boolean>();
+  for (const word of query.split(/[^a-z0-9_]+/i)) {
+    const t = word.toLowerCase();
+    if (t.length > 2 && !FTS_STOPWORDS.has(t)) named.set(t, named.get(t) || word !== t);
+  }
+  const terms = [...named.keys()];
+  if (terms.length <= FTS_MAX_TERMS) return terms;
+  return terms.sort((a, b) => Number(named.get(b)) - Number(named.get(a)) || b.length - a.length).slice(0, FTS_MAX_TERMS);
+}
+
 export function ftsSearchNodes(
   agentId: string,
   query: string,
@@ -722,10 +739,7 @@ export function ftsSearchNodes(
   // is no vector search to cover the gap, so recall returns empty for almost
   // every real question and the server looks broken. See hybridRetrieve, which
   // falls back to FTS-only whenever fetchEmbedding yields nothing.
-  const terms = safe
-    .toLowerCase()
-    .split(/[^a-z0-9_]+/i)
-    .filter((t) => t.length > 2 && !FTS_STOPWORDS.has(t));
+  const terms = searchTerms(safe);
   if (terms.length === 0) return [];
 
   return run(terms.map((t) => `"${t}"*`).join(" OR "));

@@ -312,17 +312,17 @@ export interface RetireResult {
   skipped: Array<{ id: string; reason: string }>;
 }
 
-function openWrite(dbPath: string): Database.Database {
+export function openWrite(dbPath: string): Database.Database {
   if (!existsSync(dbPath)) throw new Error(`no brain at ${dbPath}`);
   const db = new Database(dbPath, { fileMustExist: true, timeout: 10_000 });
   db.pragma("journal_mode = WAL");
   return db;
 }
 
-function takeBackup(o: { dbPath: string; brain: string; backupsDir: string }): string {
-  // <backups>/<brain>/noise-retire/noise-retire-<UTC>.db — outside the nightly
+export function takeBackup(o: { dbPath: string; brain: string; backupsDir: string }, kind = "noise-retire"): string {
+  // <backups>/<brain>/<kind>/<kind>-<UTC>.db — outside the nightly
   // rotation set (rotateSnapshots only matches <brain>-<UTC>.db files).
-  return snapshotBrain(o.dbPath, join(o.backupsDir, o.brain), "noise-retire", 1_000_000).path;
+  return snapshotBrain(o.dbPath, join(o.backupsDir, o.brain), kind, 1_000_000).path;
 }
 
 export function retireItems(sel: Selection, o: RetireOptions): RetireResult {

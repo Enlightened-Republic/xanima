@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { randomUUID } from "node:crypto";
-import { queueEmbedding, drainEmbeddingQueue, rrfFuse, cosineSimilarity, bufferToFloat32, sweepMissingEmbeddings, clearEmbeddingQueues, fetchEmbedding, EXPECTED_VEC_DIM } from "../src/embeddings.js";
+import { queueEmbedding, drainEmbeddingQueue, rrfFuse, cosineSimilarity, bufferToFloat32, sweepMissingEmbeddings, fillMissingEmbeddings, clearEmbeddingQueues, fetchEmbedding, EXPECTED_VEC_DIM } from "../src/embeddings.js";
 import { writeNode } from "../src/nodes.js";
 import { getDb, closeDb } from "../src/db.js";
 import { DEFAULT_CONFIG } from "../src/types.js";
@@ -200,6 +200,49 @@ describe("sweepMissingEmbeddings — orphan recovery", () => {
     }
     const requeued = sweepMissingEmbeddings(id, 3);
     expect(requeued).toBe(3);
+    closeDb(id);
+  });
+});
+
+describe("fillMissingEmbeddings", () => {
+  const cfg = { ...DEFAULT_CONFIG, embeddingModel: "ollama/test" };
+  const answer = (skip = "\u0000") => vi.stubGlobal("fetch", vi.fn(async (_u: unknown, init: { body: string }) =>
+    new Response(JSON.stringify({ embedding: init.body.includes(skip) ? [] : new Array(EXPECTED_VEC_DIM).fill(0.01) }), { status: 200 })));
+  const has = (id: string, n: string) => (getDb(id).prepare("SELECT embedding IS NOT NULL AS e, status FROM nodes WHERE id = ?").get(n) as { e: number; status: string });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("only adds the embedding: an old memory doesn't retire a newer one that says the same", async () => {
+    clearEmbeddingQueues();
+    const id = fresh();
+    const old = writeNode(id, "semantic", "boat paint", "the boat is painted green"), newer = writeNode(id, "semantic", "harbour vessel colour", "vessel now blue since spring");
+    const gone = writeNode(id, "semantic", "retired note", "nobody needs this one"), self = writeNode(id, "identity", "who I am", "a lamplighter");
+    const db = getDb(id), t = Date.now();
+    db.prepare("UPDATE nodes SET created_at = ? WHERE id = ?").run(t - 1e10, old);
+    db.prepare("UPDATE nodes SET stability = 30 WHERE id = ?").run(newer); // settled, so the queue's check would retire it
+    db.prepare("UPDATE nodes SET status = 'archived', valid_until = ? WHERE id = ?").run(t - 1000, gone);
+    answer(); // every text gets the same embedding: as alike as can be
+    expect(await fillMissingEmbeddings(id, cfg, 10)).toBe(3);
+    for (const n of [old, newer, self]) expect(has(id, n)).toEqual({ e: 1, status: "active" });
+    expect(has(id, gone).e).toBe(0);
+    expect((db.prepare("SELECT COUNT(*) AS n FROM edges").get() as { n: number }).n).toBe(0);
+    expect(await fillMissingEmbeddings(id, cfg, 10)).toBe(0);
+    closeDb(id);
+  });
+
+  it("goes on past a memory the model can't embed, and stops soon when the model is off", async () => {
+    clearEmbeddingQueues();
+    const id = fresh();
+    for (const w of ["apple", "bridge", "candle", "drummer", "evening"]) writeNode(id, "semantic", w, `${w} is a word about ${w}s`, { deduplicate: false });
+    const bad = writeNode(id, "semantic", "stubborn", "stubborn text");
+    getDb(id).prepare("UPDATE nodes SET created_at = created_at + 1000 WHERE id = ?").run(bad); // the newest: always first in line
+    const off = vi.fn(async () => { throw new Error("ECONNREFUSED"); });
+    vi.stubGlobal("fetch", off);
+    expect(await fillMissingEmbeddings(id, cfg, 10)).toBe(0);
+    answer("stubborn");
+    expect(await fillMissingEmbeddings(id, cfg, 2)).toBe(1);
+    expect(await fillMissingEmbeddings(id, cfg, 2)).toBe(2); // the stubborn one no longer takes a place
+    expect(await fillMissingEmbeddings(id, cfg, 10)).toBe(2);
+    expect(has(id, bad).e).toBe(0);
     closeDb(id);
   });
 });
@@ -424,5 +467,38 @@ describe("fetchEmbedding — caller AbortSignal", () => {
     expect(vec).toBeNull();
     expect(passedSignal).toBeInstanceOf(AbortSignal);
     expect(passedSignal!.aborted).toBe(true);
+  });
+});
+
+describe("a new memory that is much like an old one", () => {
+  const cfg = { ...DEFAULT_CONFIG, embeddingModel: "ollama/test" };
+  const ALIKE = 0.88; // over the 0.85 at which a newer memory may replace an older one
+  /** A settled memory, then a new one that is ALIKE it. How each stands afterwards. */
+  async function newAfterOld(oldType: "semantic" | "episodic", newType: "semantic" | "episodic") {
+    clearEmbeddingQueues();
+    const vec = (x: number) => { const v = new Array<number>(EXPECTED_VEC_DIM).fill(0); v[0] = x; v[1] = Math.sqrt(1 - x * x); return v; };
+    vi.stubGlobal("fetch", vi.fn(async (_u: unknown, init: { body: string }) => new Response(JSON.stringify({ embedding: vec(init.body.includes("Tuesday") ? ALIKE : 1) }), { status: 200 })));
+    const id = fresh(), db = getDb(id);
+    const old = writeNode(id, oldType, "ferry on Monday", "Took the ferry on Monday, 14 people aboard", { deduplicate: false });
+    queueEmbedding(id, old);
+    await drainEmbeddingQueue(id, cfg);
+    db.prepare("UPDATE nodes SET stability = 30, is_consolidated = 1 WHERE id = ?").run(old);
+    const newer = writeNode(id, newType, "ferry on Tuesday", "Took the ferry on Tuesday, 9 people aboard", { deduplicate: false });
+    queueEmbedding(id, newer);
+    await drainEmbeddingQueue(id, cfg);
+    const row = (n: string) => db.prepare("SELECT status, valid_until, embedding IS NOT NULL AS embedded FROM nodes WHERE id = ?").get(n);
+    const r = { old: row(old), newer: row(newer), replaced: (db.prepare("SELECT COUNT(*) AS n FROM edges WHERE type = 'supersedes'").get() as { n: number }).n };
+    closeDb(id);
+    return r;
+  }
+  const current = { status: "active", valid_until: null, embedded: 1 };
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([["episodic", "episodic"], ["episodic", "semantic"], ["semantic", "episodic"]] as const)("something that happened is not a newer version of anything: old %s, new %s, both stay", async (was, is) => {
+    expect(await newAfterOld(was, is)).toEqual({ old: current, newer: current, replaced: 0 });
+  });
+
+  it("a fact still gives way to a newer version of itself", async () => {
+    expect(await newAfterOld("semantic", "semantic")).toMatchObject({ old: { status: "superseded" }, newer: current, replaced: 1 });
   });
 });

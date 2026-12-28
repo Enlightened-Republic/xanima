@@ -47,6 +47,7 @@ CLI (`xanima-server`):
 | `noise retire --agent <id> --ids-file <reviewed.csv\|json\|txt> [--dry-run] [--json]` | service stopped: backup, then soft-retire ONLY rows left at `action=retire` (nodes `valid_until=now`, episodes `importance=0`); prior values kept in `meta_kv` for undo; audited; nothing deleted |
 | `noise unretire --agent <id> (--batch <id> \| --ids-file <f> \| --all) [--dry-run] [--json]` | service stopped: backup, then restore the recorded prior values exactly |
 | `noise status --agent <id> [--json]` | retired items by batch |
+| `restore-events --agent <id> --since <ISO time> [--dry-run] [--json]` | service stopped: backup, then bring back events that a newer, similar memory had replaced |
 | `migrate [--from ~/.sharpwave] [--to ~/.xanima] [--dry-run] [--include-backups] [--json]` | COPY a pre-rename SharpWave data folder to the Xanima one; every brain is migrated and verified (counts, integrity); the old folder is never moved or deleted |
 | `sleep now [--force] [--brain name ...] [--json]` | service stopped: run one sleep/consolidation cycle now |
 | `goals list-legacy` / `pause-legacy` / `resume-legacy` | review / pause / restore untracked pre-0.2.0 goals that look like chat fragments |

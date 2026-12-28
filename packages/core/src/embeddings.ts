@@ -63,6 +63,11 @@ export function clearEmbeddingCache(): void {
   cacheBusyKey = null;
 }
 
+/** Brains whose missing embeddings are being filled right now. */
+const fillingAgents = new Set<string>();
+/** Memories the model gave no embedding for while it answered others: not asked again until the next start. */
+const unembeddable = new Set<string>();
+
 export function queueEmbedding(agentId: string, nodeId: string): void {
   const q = embeddingQueue.get(agentId) ?? [];
   if (q.length >= MAX_EMBED_QUEUE) return;
@@ -96,6 +101,48 @@ export function sweepMissingEmbeddings(agentId: string, limit = 50): number {
   } catch {
     return 0;
   }
+}
+
+/**
+ * Gives live memories that never got an embedding theirs, newest first, so that search finds them by meaning and not only
+ * by their words. They miss it when the model was off, or the process stopped, while they waited in the queue.
+ *
+ * Unlike the queue, this only adds the embedding. The queue also compares a memory with its neighbours as if it had just
+ * been written: a months-old memory would retire a newer one that says nearly the same.
+ *
+ * Stops when the model gives nothing three times: it's off or busy. Returns how many it filled.
+ */
+export async function fillMissingEmbeddings(agentId: string, config: BrainConfig, limit = 10, log?: Logger): Promise<number> {
+  if (fillingAgents.has(agentId) || drainingAgents.has(agentId) || embeddingQueue.get(agentId)?.length) return 0;
+  fillingAgents.add(agentId);
+  let filled = 0;
+  const refused: string[] = [];
+  try {
+    const db = getDb(agentId);
+    const rows = db.prepare(`
+      SELECT id, label, content FROM nodes
+      WHERE embedding IS NULL AND status = 'active' AND (valid_until IS NULL OR valid_until > ?)
+      ORDER BY created_at DESC LIMIT ?
+    `).all(Date.now(), limit + unembeddable.size) as { id: string; label: string; content: string }[];
+    for (const n of rows.filter((r) => !unembeddable.has(r.id)).slice(0, limit)) {
+      const text = `${n.label}: ${n.content}`.slice(0, 1000);
+      const vec = await fetchEmbedding(text, config, log);
+      if (!db.open) break;
+      if (!vec) { if (refused.push(n.id) >= 3) break; continue; }
+      // Changed or retired while the model was thinking: leave it for the next round.
+      const now = db.prepare("SELECT label, content, status, embedding FROM nodes WHERE id = ?").get(n.id) as { label: string; content: string; status: string; embedding: Buffer | null } | undefined;
+      if (!now || now.embedding || now.status !== "active" || now.label !== n.label || now.content !== n.content) continue;
+      storeEmbedding(agentId, n.id, vec, log);
+      updatePsHash(agentId, n.id, vec);
+      filled++;
+    }
+  } catch (err) {
+    if (!isClosedDbError(err)) log?.warn(structured({ agentId, op: "fillMissingEmbeddings", outcome: "error", error: String(err) }));
+  } finally {
+    fillingAgents.delete(agentId);
+  }
+  if (filled) for (const id of refused) unembeddable.add(id);
+  return filled;
 }
 
 /**
@@ -290,7 +337,7 @@ export async function fetchEmbedding(
   }
 
   if (isOllama) {
-    return await fetchOllamaEmbedding(text, model.slice("ollama/".length), startMs, log, signal);
+    return await fetchOllamaEmbedding(text, model.slice("ollama/".length), startMs, log, signal, config.embeddingKeepAlive);
   }
 
   const apiKey = config.openRouterApiKey || process.env["OPENROUTER_API_KEY"] || "";
@@ -434,6 +481,7 @@ async function fetchOllamaEmbedding(
   startMs: number,
   log?: Logger,
   signal?: AbortSignal,
+  keepAlive?: string,
 ): Promise<Float32Array | null> {
   const baseUrl = (process.env["OLLAMA_BASE_URL"] || OLLAMA_BASE_URL_DEFAULT).replace(/\/$/, "");
   const url = `${baseUrl}/api/embeddings`;
@@ -444,7 +492,7 @@ async function fetchOllamaEmbedding(
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: modelId, prompt: text.slice(0, 8000) }),
+      body: JSON.stringify({ model: modelId, prompt: text.slice(0, 8000), ...(keepAlive ? { keep_alive: keepAlive } : {}) }),
       signal: controller.signal,
     });
     clearTimeout(timeout);
@@ -774,7 +822,7 @@ export async function autoLinkNode(
 }
 
 // ── Reconsolidation trigger ────────────────────────────────────────────────────
-// ZenBrain-inspired prediction-error gating: when a new semantic/episodic/pattern
+// ZenBrain-inspired prediction-error gating: when a new semantic/pattern
 // node is highly similar (>0.85 cosine) to an existing *stable* node, it signals
 // that the old memory may be outdated. The old trace is destabilized:
 //  - `supersedes` edge marks the new trace as the current version
@@ -782,6 +830,10 @@ export async function autoLinkNode(
 //  - is_consolidated reset to 0 (kicked back to hippocampal fast-store)
 // Threshold 0.85 is above the `associates` threshold (0.75) to avoid false
 // reconsolidations on merely-related content.
+//
+// Facts and patterns only. An episodic node is something that happened: the ferry on
+// Tuesday reads almost like the ferry on Monday, and is no newer version of it. Those
+// stay as they are, linked by autoLinkNode.
 function checkReconsolidation(
   agentId: string,
   nodeId: string,
@@ -792,7 +844,7 @@ function checkReconsolidation(
   const newNode = db.prepare(
     "SELECT type FROM nodes WHERE id = ?",
   ).get(nodeId) as { type: string } | null;
-  if (!newNode || !["semantic", "episodic", "pattern"].includes(newNode.type)) return;
+  if (!newNode || !["semantic", "pattern"].includes(newNode.type)) return;
 
   const similar = vectorSearchNodes(agentId, vec, 8);
   let reconsolidated = 0;
@@ -800,7 +852,7 @@ function checkReconsolidation(
   for (const other of similar) {
     if (other.id === nodeId) continue;
     if (!other.embedding) continue;
-    if (!["semantic", "episodic", "pattern"].includes(other.type)) continue;
+    if (!["semantic", "pattern"].includes(other.type)) continue;
 
     const otherVec = bufferToFloat32(other.embedding);
     const sim = cosineSimilarity(vec, otherVec);

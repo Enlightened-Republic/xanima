@@ -118,6 +118,20 @@ Part of a body in a world, so off by default.
 - A turn like that which failed is made up for, with a minute between two.
 - Tests: `packages/core/test/inner-world.test.ts`.
 
+### Events no longer replace each other for reading alike
+
+- A new memory that is much like a settled older one marked that one superseded, also when both were things that happened. Two evenings of the same kind are not two versions of one, so this check now covers facts and patterns only. Events are linked instead.
+- It showed once memories from before had their embedding (below): the check could see them for the first time.
+- `xanima-server restore-events --agent <id> --since <time>` brings back events that were replaced this way. Nothing had been deleted.
+
+### A cold embedding model no longer costs a turn its memories
+
+- The once-per-turn lookup (`brain_query` with `inject: true`) waits 0.7 s for the query's embedding instead of 2 s, then searches by words. Loading the model carries on in the background, so the next lookup is quick. Explicit searches still wait 2 s.
+- Ollama is asked to keep the embedding model loaded for 30 minutes after each use, not 5. `XANIMA_EMBEDDING_KEEP_ALIVE` changes it.
+- Keyword search looks for each word once and for at most 32 of them: a long message is searched by its names (words with a capital), then its longest words. It used to look for every word, repeats included.
+- The service gives memories without an embedding theirs, ten per brain at each round of its embedding timer (30 s), newest first. They miss it when the model was off or the service stopped while they waited, and were then found only by their words, for good. This only adds the embedding: no merging, no links, nothing retired.
+- A once-per-turn lookup that takes half a second or longer leaves its timings in the audit log (embedding, search, length of the query), never the text.
+
 ### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
 
 Part of self-waking, so off by default, and only for a host that has a world to connect.

@@ -464,12 +464,20 @@ function recall(
   return top;
 }
 
-async function embedQuery(query: string, cfg: BrainConfig): Promise<Float32Array | null> {
+/** How long a lookup waits for the query's embedding before it goes on by words alone. The request itself is not
+ *  cancelled: it finishes loading the model, so the next lookup is quick. */
+const EMBED_WAIT_MS = 2000;
+/** The once-per-turn lookup: the host waits only a few seconds for all of it, and a lookup that misses that loses everything. */
+const EMBED_WAIT_TURN_MS = 700;
+/** A once-per-turn lookup that takes this long is written to the audit log with its timings. */
+const SLOW_TURN_LOOKUP_MS = 500;
+
+async function embedQuery(query: string, cfg: BrainConfig, waitMs = EMBED_WAIT_MS): Promise<Float32Array | null> {
   if (!query) return null;
   try {
     return await Promise.race([
       fetchEmbedding(query, cfg),
-      new Promise<null>((r) => { const t = setTimeout(() => r(null), 2000); t.unref?.(); }),
+      new Promise<null>((r) => { const t = setTimeout(() => r(null), waitMs); t.unref?.(); }),
     ]);
   } catch {
     return null;
@@ -737,7 +745,9 @@ export async function callTool(ctx: ToolContext, name: string, rawArgs: Record<s
           })].join("\n\n"));
         }
 
-        const emb = await embedQuery(query, cfg);
+        const startedAt = Date.now();
+        const emb = await embedQuery(query, cfg, args["inject"] === true ? EMBED_WAIT_TURN_MS : EMBED_WAIT_MS);
+        const embeddedAt = Date.now();
         const sid = ctx.sessionId(p.agentId);
         type Hit = { brain: "private" | "shared"; node: ActivatedNode };
         const hits: Hit[] = [];
@@ -762,6 +772,12 @@ export async function callTool(ctx: ToolContext, name: string, rawArgs: Record<s
           const c2 = applyInjectionControls(subscribedRoomItems(ctx, query, cap).map((it) => ({ ...it, room: it.room })), { query, focus, config: cfg });
           roomHits = c2.items.slice(0, cap);
           control = { suppressedByFocus: c1.report.suppressedByFocus + c2.report.suppressedByFocus, sensitiveHeld: c1.report.sensitiveHeld + c2.report.sensitiveHeld, boosted: c1.report.boosted + c2.report.boosted, focus: focus ? describeFocus(focus) : null };
+        }
+        // A slow turn lookup leaves its timings behind, so a lookup that the host gave up on can be explained. No text of the query.
+        const tookMs = Date.now() - startedAt;
+        if (args["inject"] === true && tookMs >= SLOW_TURN_LOOKUP_MS) {
+          ctx.audit.append({ agentId: p.agentId, tool: name, brain: ctx.brains.privateBrain(p.agentId), nodeId: null, outcome: "ok",
+            detail: `slow ${tookMs}ms: embedding ${embeddedAt - startedAt}ms${emb ? "" : " (none)"}, search ${startedAt + tookMs - embeddedAt}ms, query ${query.length} chars` });
         }
         // Dormant memories (sleep took them out of recall; never deleted): an explicit cue
         // from the agent is how one earns its way back. Matches are revived and tagged.

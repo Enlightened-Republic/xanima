@@ -48,7 +48,7 @@ export {
 // embeddings — queue, fetch/cache, vector search, auto-link, RRF fusion
 // ---------------------------------------------------------------------------
 export {
-  queueEmbedding, drainEmbeddingQueue, sweepMissingEmbeddings, clearEmbeddingQueues,
+  queueEmbedding, drainEmbeddingQueue, sweepMissingEmbeddings, fillMissingEmbeddings, clearEmbeddingQueues,
   fetchEmbedding, fetchEmbeddingCached, storeEmbedding, upsertNodeVector, rebuildNodesVec, vectorSearchNodes,
   autoLinkNode, rrfFuse, cosineSimilarity, bufferToFloat32,
   embeddingCacheStats, clearEmbeddingCache, EXPECTED_VEC_DIM,
