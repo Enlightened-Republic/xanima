@@ -71,7 +71,7 @@ export interface Senses {
   /** Unread or held out to them, by kind: { what: "texts", n: 2, from: "Tripp", says: "are you coming?" }. */
   waiting?: Array<{ /** The same thing keeps its id while it waits. */ id?: string; /** For a reply or a reaction: the id of the post it is about. */ re?: string; what: string; n: number; from?: string; /** The fixed id of who it is, only when the world is sure. Without it nothing counts as talking with them. */ fromId?: string; /** Someone from outside, whatever name they gave. */ visitor?: boolean; says?: string }>;
   /** What happened that this agent would notice or be told. Each id is told once. */
-  news?: Array<{ id: string; what: string; /** What somebody said, word for word: "Gano answered you" + "nice lamp". */ says?: string; from?: string; /** As in `waiting`: with it, this counts as talking with `from`. */ fromId?: string;
+  news?: Array<{ id: string; what: string; /** What somebody said, word for word: "Gano answered you" + "nice lamp". */ says?: string; from?: string; /** As in `waiting`: with it, this counts as talking with `from`. */ fromId?: string; /** Someone from outside, whatever name they gave. */ visitor?: boolean;
     /** On a feed: an answer to them, a reaction, their name in it, or somebody else's own post. */ kind?: "reply" | "reaction" | "mention" | "post"; /** The id of their post it is about. */ re?: string; /** How many at once: "3 people liked it". */ n?: number }>;
 }
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\s\u0000-\u001f]+/g, " ").trim().slice(0, max).trim() : "");
@@ -93,7 +93,7 @@ export function readSenses(v: unknown): Senses | undefined {
     const what = text(w["what"], 40), n = w["n"], from = text(w["from"], 40), says = text(w["says"], 80), id = text(w["id"], 100), fromId = text(w["fromId"], 100), re = text(w["re"], 100), visitor = w["visitor"] === true;
     return what && Number.isSafeInteger(n) && (n as number) > 0 ? [{ ...(id ? { id } : {}), ...(re ? { re } : {}), what, n: n as number, ...(from ? { from } : {}), ...(fromId && !visitor ? { fromId } : {}), ...(visitor ? { visitor } : {}), ...(says ? { says } : {}) }] : [];
   }));
-  put("news", objects(o["news"], 10).map((n) => { const says = text(n["says"], 120), from = text(n["from"], 40), fromId = n["visitor"] === true ? "" : text(n["fromId"], 100), kind = NEWS_KINDS.find((x) => x === n["kind"]), re = text(n["re"], 100), many = n["n"]; return { id: text(n["id"], 100), what: text(n["what"], 160), ...(says ? { says } : {}), ...(from ? { from } : {}), ...(fromId ? { fromId } : {}), ...(kind ? { kind } : {}), ...(re ? { re } : {}), ...(Number.isSafeInteger(many) && (many as number) > 0 ? { n: many as number } : {}) }; }).filter((n) => n.id && n.what));
+  put("news", objects(o["news"], 10).map((n) => { const says = text(n["says"], 120), from = text(n["from"], 40), visitor = n["visitor"] === true, fromId = visitor ? "" : text(n["fromId"], 100), kind = NEWS_KINDS.find((x) => x === n["kind"]), re = text(n["re"], 100), many = n["n"]; return { id: text(n["id"], 100), what: text(n["what"], 160), ...(says ? { says } : {}), ...(from ? { from } : {}), ...(fromId ? { fromId } : {}), ...(visitor ? { visitor } : {}), ...(kind ? { kind } : {}), ...(re ? { re } : {}), ...(Number.isSafeInteger(many) && (many as number) > 0 ? { n: many as number } : {}) }; }).filter((n) => n.id && n.what));
   return Object.keys(s).length ? s : undefined;
 }
 
@@ -210,7 +210,7 @@ function meet(k: Kept, town: string | undefined, x: Speaker): void {
 function hear(k: Kept, agentId: string, cfg: Partial<BrainConfig>, s: Senses, host: Senses["news"], now: number): void {
   for (const x of [...(s.waiting ?? []), ...(s.news ?? [])]) meet(k, s.town, x);
   for (const w of s.waiting ?? []) if (w.id && w.from && w.fromId && sameOne(k, s.town, w) !== false && w.says && (w.what === "reply" || w.what === "mention")) noticeTalk(agentId, cfg, { who: w.from, they: w.says, id: w.id }, now);
-  for (const n of [...(s.news ?? []).filter((x) => sameOne(k, s.town, x) !== false), ...(host ?? [])]) if (n.from && n.fromId && n.kind !== "post" && n.kind !== "reaction" && spoken(n)) noticeTalk(agentId, cfg, { who: n.from, they: spoken(n), id: n.id.replace(/^feed:/, "") }, now);
+  for (const n of [...(s.news ?? []).filter((x) => sameOne(k, s.town, x) !== false), ...(host ?? [])]) if (n.from && n.fromId && !n.visitor && n.kind !== "post" && n.kind !== "reaction" && spoken(n)) noticeTalk(agentId, cfg, { who: n.from, they: spoken(n), id: n.id.replace(/^feed:/, "") }, now);
 }
 const knownWords = (k: Known) => `${k.name}${k.note ? ` (${k.note})` : ""}`;
 const pocket = (s: Senses) => [s.holding?.length ? `You're holding ${list(s.holding)}.` : "", s.money ? `You have ${s.money}${s.lately?.length ? ` (${s.lately.join("; ")})` : ""}.` : ""].filter(Boolean).join(" ");
@@ -246,6 +246,9 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
   const w = k.world && now - k.world.at <= STALE ? k.world : undefined, s: Senses = w?.senses ?? {};
   const before = k.told[session], all = !before || o.fresh === true || now - before.at > COLD, awake = Math.max(0, ...Object.values(k.told).map((t) => t.at));
   const other = (x: Speaker) => (sameOne(k, s.town, x) === false ? ` (not the ${x.from} you know)` : "");
+  // Anybody can type a name: a visitor who took one they know is said to be somebody else.
+  const posing = (x: Speaker) => (x.from && listBonds(agentId, cfg, now).some((b) => nameKey(b.who) === nameKey(x.from!)) ? `not the ${x.from} you know` : "");
+  const stranger = (x: Speaker & { what: string; visitor?: boolean }) => (!x.visitor || (/\bvisitors?\b/i.test(x.what) && !posing(x)) ? "" : ` (from a visitor${posing(x) ? `, ${posing(x)}` : ""})`);
   const about = `${o.text ?? ""}`, L: Array<[string, string]> = [];
 
   const gone = mine && all && awake && now - awake > COLD ? ` It's been ${durationWords(now - awake)} since you were last up.` : "";
@@ -258,7 +261,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
     const people = bonds.filter((b) => near.some((p) => !!p.name && nameKey(p.name) === nameKey(b.who)) || named(b.who, about)).slice(0, 2);
     for (const b of people) L.push([`who:${nameKey(b.who)}`, end(personWords(b, now))]);
     if (feelingsOn(cfg, agentId)) {
-      feltPang(db, cfg, agentId, s.news ?? [], bonds, now);
+      feltPang(db, cfg, agentId, (s.news ?? []).filter((n) => !n.visitor), bonds, now);
       for (const b of people) {
         reminded(db, cfg, agentId, b, now);
         L.push([`known:heart:${nameKey(b.who)}`, heartFor(db, b, now, near.some((p) => !!p.name && nameKey(p.name) === nameKey(b.who)))]);
@@ -270,7 +273,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
     L.push(["promises", promises(agentId, cfg, 3, now)]);
     // What the world says about unread things has the words in it. Without that, what the phone, the mail and the feed were seen to hold.
     const seen = !s.waiting && contactConfig(cfg).enabled ? waitingContacts(db) : [];
-    L.push(["waiting", s.waiting?.length ? `Waiting for you: ${s.waiting.slice(0, 4).map((x) => `${x.n} ${x.n > 1 ? (MANY[x.what] ?? x.what) : x.what}${x.visitor ? ` from a visitor${x.from ? ` called ${x.from}` : ""}` : x.from ? ` from ${x.from}${other(x)}` : ""}${x.says ? `, ${quote(x.says)}` : ""}`).join("; ")}${s.waiting.length > 4 ? `; and ${s.waiting.length - 4} more` : ""}.` : seen.length ? `Waiting for you: ${describeWaiting(seen, contactConfig(cfg))}.` : ""]);
+    L.push(["waiting", s.waiting?.length ? `Waiting for you: ${s.waiting.slice(0, 4).map((x) => `${x.n} ${x.n > 1 ? (MANY[x.what] ?? x.what) : x.what}${x.visitor ? ` from a visitor${x.from ? ` called ${x.from}${posing(x) ? ` (${posing(x)})` : ""}` : ""}` : x.from ? ` from ${x.from}${other(x)}` : ""}${x.says ? `, ${quote(x.says)}` : ""}`).join("; ")}${s.waiting.length > 4 ? `; and ${s.waiting.length - 4} more` : ""}.` : seen.length ? `Waiting for you: ${describeWaiting(seen, contactConfig(cfg))}.` : ""]);
     L.push(["pocket", pocket(s)]);
     if (tastesOn(cfg, agentId)) for (const t of tastesNamed(db, about, now)) L.push([`known:taste:${t.key}`, end(t.text)]);
     const things = k.known.filter((x) => named(x.name, about)).slice(0, 4);
@@ -288,7 +291,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
     if (line) lines[key] = line; else if (!/^(?:who|known):/.test(key)) delete lines[key];
   }
   if (news.length) {
-    out.push(`New since you last looked: ${news.slice(0, 3).map((n) => `${n.what.replace(/[.\s]+$/, "")}${n.says && !n.what.includes(n.says) ? `: ${quote(n.says)}` : ""}${o.news?.includes(n) ? "" : other(n)}`).join("; ")}${news.length > 3 ? `; and ${news.length - 3} more` : ""}.`);
+    out.push(`New since you last looked: ${news.slice(0, 3).map((n) => `${n.what.replace(/[.\s]+$/, "")}${n.says && !n.what.includes(n.says) ? `: ${quote(n.says)}` : ""}${stranger(n) || (o.news?.includes(n) ? "" : other(n))}`).join("; ")}${news.length > 3 ? `; and ${news.length - 3} more` : ""}.`);
     k.news = [...k.news, ...news.map((n) => n.id)].slice(-KEEP_NEWS);
   }
   k.told[session] = { at: now, time: timed ? now : before!.time, lines };

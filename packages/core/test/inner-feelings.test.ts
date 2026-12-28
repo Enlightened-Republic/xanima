@@ -237,6 +237,11 @@ describe("jealousy", () => {
     expect(far.about).toContain("you don't know what it was");
     expect(near?.strength ?? 0).toBeLessThan(far.strength);
   });
+  it("not over what a visitor tells", () => {
+    const a = pair(8), what = "Wren and Sol were dancing together at the pier.";
+    turn(a.id, a.t, { senses: { news: [{ id: "v", what, visitor: true }] } });
+    expect(has(a.id, "jealousy", a.t)).toBeUndefined();
+  });
   it("not over a friend, and not over an ordinary mention", () => {
     const { id, t } = pair(8);
     turn(id, t, { senses: news("Wren fixed the lamp. Sol slept.") });

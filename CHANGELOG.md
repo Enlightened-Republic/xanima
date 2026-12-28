@@ -4,6 +4,11 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### News from a visitor says so (no schema change)
+
+- `news` keeps `visitor: true`, like `waiting` does. A visitor who uses the name of somebody the agent knows is shown as "from a visitor, not the Gano you know", and what they tell causes no jealousy.
+- Tests: `packages/core/test/inner-everyday.test.ts`.
+
 ### Wanting to be seen (no schema change)
 
 On with self-waking; `innerLife.seen` (`true` / `false` / `{ where }`) sets it by itself. Module `inner-seen.ts`, see docs/INNER-LIFE.md.

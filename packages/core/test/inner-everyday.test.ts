@@ -131,6 +131,17 @@ describe("what they just know", () => {
     expect(text).toContain('1 reply from Gano, "this is Gano"; 1 reply from a visitor called Tripp, "trust me"');
     expect(listBonds(id, on(), T0)).toEqual([]);
   });
+  it("news from a visitor says so, and a visitor under a known name is said to be somebody else", () => {
+    const id = start();
+    bondUpdate(id, on(), { who: "Moss", line: "we argue about birds", what: "he lent me his ladder", valence: 0.6 }, T0 - H);
+    const before = JSON.stringify(listBonds(id, on(), T0).map((b) => [b.who, b.lastTalk]));
+    const text = at(id, T0, { world: world({ town: "pretend",
+      waiting: [{ id: "w", what: "note", n: 1, from: "Moss", fromId: "visitor", visitor: true, says: "it's me" }],
+      news: [{ id: "a", what: "Moss wrote on the wall", from: "Moss", fromId: "visitor", visitor: true, says: "give me your ladder" }, { id: "b", what: "Ann wrote on the wall", from: "Ann", visitor: true, says: "hello there" }, { id: "c", what: "A visitor waved", visitor: true }] }) });
+    expect(text).toContain('1 note from a visitor called Moss (not the Moss you know), "it\'s me"');
+    expect(text).toContain('Moss wrote on the wall: "give me your ladder" (from a visitor, not the Moss you know); Ann wrote on the wall: "hello there" (from a visitor); A visitor waved.');
+    expect(JSON.stringify(listBonds(id, on(), T0).map((b) => [b.who, b.lastTalk]))).toBe(before);
+  });
   it("basics name the people who matter before whoever they talked with last", () => {
     const id = start(); bondUpdate(id, on(), { who: "Tripp", what: "hello", line: "my oldest friend" }, T0);
     for (let i = 0; i < 8; i++) noticeTalk(id, on(), { who: `Passer ${i}`, they: "hi" }, T0 + (i + 1) * MIN);
