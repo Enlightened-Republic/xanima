@@ -342,6 +342,8 @@ export {
 export { sameEvent, parseEvery } from "./inner-notes.js";
 export { saveLeftOff, ownWords, buildLeftOff, leftOffOn } from "./inner-leftoff.js";
 export type { LeftOffInput, LeftOffRead } from "./inner-leftoff.js";
+export { tasted, tastesOf, tastesOn, tastesIn, noticeTastes, formatTastes } from "./inner-tastes.js";
+export type { Taste, TasteInput, TasteView, Standing, Sort } from "./inner-tastes.js";
 export { brainBasics, buildEveryday, everydayDetails, everydayOn, learn, knownTo } from "./inner-everyday.js";
 export type { EverydayRead, Senses, Known } from "./inner-everyday.js";
 export { promisesIn, deedsIn, noticePromises, saidPromises } from "./inner-promises.js";

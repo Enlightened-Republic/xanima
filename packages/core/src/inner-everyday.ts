@@ -24,6 +24,7 @@ import { contactConfig, describeWaiting, waitingContacts } from "./inner-contact
 import { durationWords, listBonds, type BondView } from "./inner-continuity.js";
 import { innerHasTables, innerLifeEnabled, innerSnapshot, innerTickDb, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
 import { noticeTalk } from "./inner-talk.js";
+import { tastesLine, tastesNamed, tastesOn } from "./inner-tastes.js";
 import { selfWakeOn, type Whereabouts } from "./inner-wake.js";
 import { listCommitments, type CommitmentView } from "./plans.js";
 import { injectionCategories } from "./injection-control.js";
@@ -254,6 +255,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
     const seen = !s.waiting && contactConfig(cfg).enabled ? waitingContacts(db) : [];
     L.push(["waiting", s.waiting?.length ? `Waiting for you: ${s.waiting.slice(0, 4).map((x) => `${x.n} ${x.n > 1 ? (MANY[x.what] ?? x.what) : x.what}${x.visitor ? ` from a visitor${x.from ? ` called ${x.from}` : ""}` : x.from ? ` from ${x.from}${other(x)}` : ""}${x.says ? `, ${quote(x.says)}` : ""}`).join("; ")}${s.waiting.length > 4 ? `; and ${s.waiting.length - 4} more` : ""}.` : seen.length ? `Waiting for you: ${describeWaiting(seen, contactConfig(cfg))}.` : ""]);
     L.push(["pocket", pocket(s)]);
+    if (tastesOn(cfg, agentId)) for (const t of tastesNamed(db, about, now)) L.push([`known:taste:${t.key}`, end(t.text)]);
     const things = k.known.filter((x) => named(x.name, about)).slice(0, 4);
     for (const x of things) if (x.note || x.kind === "thing") L.push([`known:${x.kind}:${nameKey(x.name)}`, x.kind === "place" ? end(`You know ${knownWords(x)}`) : end(`There already is ${knownWords(x)}`)]);
   }
@@ -298,7 +300,7 @@ export function brainBasics(agentId: string, cfg: Partial<BrainConfig>, now = Da
   const db = getDb(agentId), k = load(db), most = mattersMost(db, cfg, now);
   const me = text((db.prepare("SELECT identity FROM self_model WHERE id = 'singleton'").get() as { identity?: string } | undefined)?.identity, 600);
   const people = [...listBonds(agentId, cfg, now)].sort((a, b) => close(b) - close(a)).slice(0, 6).map((b) => (b.line ? `${b.who} (${b.line})` : b.who)), s = k.world?.senses;
-  return [me ? `Who you are: ${me}` : "", k.world?.place ? `You were at ${k.world.place}.` : "", s ? pocket(s).replace(/You're holding/, "You were holding").replace(/You have/, "You had") : "", people.length ? `Your people: ${people.join("; ")}.` : "", promises(agentId, cfg, 3, now), most ? end(`You remember: ${most}`) : ""].filter(Boolean).join("\n");
+  return [me ? `Who you are: ${me}` : "", k.world?.place ? `You were at ${k.world.place}.` : "", s ? pocket(s).replace(/You're holding/, "You were holding").replace(/You have/, "You had") : "", people.length ? `Your people: ${people.join("; ")}.` : "", tastesOn(cfg, agentId) ? tastesLine(agentId, now) : "", promises(agentId, cfg, 3, now), most ? end(`You remember: ${most}`) : ""].filter(Boolean).join("\n");
 }
 
 /** Everything they could know when they stop and think about it: the details behind the few lines of a turn. */

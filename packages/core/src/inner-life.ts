@@ -43,6 +43,7 @@ import { identityFields } from "./identity.js";
 import { everydayOn, innerWords } from "./inner-everyday.js";
 import type { BrainConfig } from "./types.js";
 import { talksInTurns } from "./inner-talk.js";
+import { livedDb, ownIdeaDb, settleDb, tastesOn } from "./inner-tastes.js";
 import { continuityTurn, continuitySleep, type WantResurfaceConfig, type AwayConfig, type WeatherConfig, type BondsConfig } from "./inner-continuity.js";
 import type { SelfWakeConfig } from "./inner-wake.js";
 
@@ -252,10 +253,12 @@ export interface InnerLifeConfig {
   leftOff?: boolean;
   /** What they just know at the start of a turn, promises that keep themselves, and a diary of heartbeats (inner-everyday.ts). Default: on with selfWake. */
   everyday?: boolean;
+  /** What they come to like and dislike, wants that come from it, and getting used to things (inner-tastes.ts). Default: on with selfWake. */
+  tastes?: boolean;
 }
 // the continuity keys are resolved by continuityConfig (inner-continuity.ts) and selfWake by selfWakeConfig (inner-wake.ts), not here
 type OptKeys = "traits" | "needRates" | "traitsByAgent" | "ownerSessionIds" | "ownerAllowFrom" | "episodeCueSkip" | "excludeAgents";
-type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake" | "leftOff" | "everyday";
+type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake" | "leftOff" | "everyday" | "tastes";
 export function innerConfig(cfg: Partial<BrainConfig> | undefined): Required<Omit<InnerLifeConfig, OptKeys | ContinuityKeys>> & Pick<InnerLifeConfig, OptKeys> {
   const raw = (cfg as { innerLife?: boolean | InnerLifeConfig } | undefined)?.innerLife;
   // Off unless asked for. `true` turns it on; so does an object (writing the block is opting in)
@@ -342,7 +345,14 @@ export function readTraits(db: Database.Database, cfg?: Partial<BrainConfig>, ag
   return [...new Set(list.map(norm).filter(Boolean))].slice(0, MAX_TRAITS);
 }
 
-interface TraitMods { rate: Record<Need, number>; weight: Record<Need, number>; pos: number; neg: number; duration: number; rpeNeg: number; lossAversion: number; restLoad: number; praise: number; wants: Set<Need>; feeds: Partial<Record<InnerEventKind, Partial<Record<Need, number>>>> }
+interface TraitMods { rate: Record<Need, number>; weight: Record<Need, number>; pos: number; neg: number; duration: number; rpeNeg: number; lossAversion: number; restLoad: number; praise: number; wants: Set<Need>; feeds: Partial<Record<InnerEventKind, Partial<Record<Need, number>>>>;
+  /** Tastes are on: wants come from what they like, and they get used to things. The traits are the known ones, with their strength. */
+  own?: Array<{ key: string; strength: number }> }
+/** The traits of this agent at work, and whether its tastes are on. */
+function modsOf(db: Database.Database, cfg: Partial<BrainConfig>, agentId?: string): TraitMods {
+  const traits = readTraits(db, cfg, agentId), m = traitMods(traits, cfg);
+  return agentId !== undefined && tastesOn(cfg, agentId) ? { ...m, own: traits.flatMap((t) => resolveTrait(t).effects) } : m;
+}
 /**
  * Combine trait effects. Each known trait applies once (a trait named in two phrases does not stack);
  * a half-strength match moves each factor halfway to 1. Loss aversion combines as a ratio to the default.
@@ -483,7 +493,7 @@ function logEvent(db: Database.Database, kind: string, reason: string | null, in
 /** Add (or deepen) an event moodlet. Repeats of the same key stack: intensity adds up, the timer extends. */
 export function addMoodlet(db: Database.Database, m: { key: string; label: string; reason: string; valence: 1 | -1; intensity: number; hours: number; source: string }, mods: TraitMods, now: number): string {
   const mult = m.valence > 0 ? mods.pos : mods.neg;
-  const intensity = m.intensity * mult;
+  const intensity = (mods.own ? settleDb(db, m.key, m.valence, m.intensity, now) : m.intensity) * mult;
   const hours = m.hours * mods.duration * (m.valence < 0 ? Math.max(1, mods.neg) : 1) * (0.5 + intensity);
   const existing = db.prepare("SELECT * FROM inner_moodlets WHERE key = ? AND ended_at IS NULL AND need IS NULL").get(m.key) as MoodRow | undefined;
   if (existing) {
@@ -541,7 +551,7 @@ function tickDb(db: Database.Database, cfg: Partial<BrainConfig>, now: number, a
   const s = ensureState(db, now);
   if (now <= s.last_tick_at && s.created_at !== now) { expireMoodlets(db, now, s.mood_state); return; }
   const from = s.last_tick_at;
-  const mods = traitMods(readTraits(db, cfg, agentId), cfg);
+  const mods = modsOf(db, cfg, agentId);
   // 0. emotional inertia: fold the decay since the last tick into each event moodlet, with a slower
   //    half-life (and a later expiry) for moodlets that match the rung the mood was on meanwhile.
   rebaseMoodlets(db, s.mood_state, now);
@@ -674,6 +684,17 @@ function syncNeedMoodlets(db: Database.Database, mods: TraitMods, now: number): 
   }
 }
 
+/** Tags of a want that came from what they like: the thing it is about, or something new. */
+const ABOUT = "about:";
+export const OWN_IDEA = "own idea";
+/** What comes to mind for a low need, when it is something of their own. */
+export function ownIdeaFor(db: Database.Database, need: Need): string | null {
+  const w = db.prepare("SELECT what, tags_json FROM inner_wants WHERE need = ? AND status = 'open' AND source LIKE 'need:%'").get(need) as { what: string; tags_json: string } | undefined;
+  if (!w) return null;
+  const tags = tagsOf(w.tags_json);
+  return tags.includes(OWN_IDEA) || tags.some((t) => t.startsWith(ABOUT)) ? w.what : null;
+}
+const tagsOf = (json: string): string[] => { try { const v = JSON.parse(json) as unknown; return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
 /** Unmet needs (and traits, which lower the bar for the needs they favour) turn into wants; met needs retire their auto wants. */
 function syncWants(db: Database.Database, mods: TraitMods, now: number): void {
   const levels = needLevels(db);
@@ -687,8 +708,10 @@ function syncWants(db: Database.Database, mods: TraitMods, now: number): void {
       const traitWhy = mods.wants.has(n) ? "; a trait makes this pull harder" : "";
       const prior = db.prepare("SELECT AVG(rpe) AS d FROM inner_wants WHERE need = ? AND rpe IS NOT NULL").get(n) as { d: number | null };
       const salience = clamp01(0.3 + deficit * 0.7 + (prior.d ?? 0) * 0.5);
+      // What this one would do about it. The plain want is for whoever has nothing of their own yet.
+      const own = mods.own ? ownIdeaDb(db, n, mods.own, now) : null;
       db.prepare(`INSERT INTO inner_wants (id, what, why, cost, cost_hours, source, need, tags_json, wanting, status, created_at, updated_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`).run(randomUUID(), spec.want.what, `${spec.label} is low${traitWhy}`, spec.want.cost, spec.want.hours, `need:${n}`, n, JSON.stringify([n]), salience, now, now);
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`).run(randomUUID(), own?.what ?? spec.want.what, `${spec.label} is low${traitWhy}`, spec.want.cost, spec.want.hours, `need:${n}`, n, JSON.stringify([n, ...(own ? [own.about ? `${ABOUT}${own.about}` : OWN_IDEA] : [])]), salience, now, now);
     }
   }
 }
@@ -706,7 +729,7 @@ export function innerEvent(agentId: string, cfg: Partial<BrainConfig>, input: In
   let out: { ok: boolean; rpe?: number; moodletId?: string } = { ok: true };
   db.transaction(() => {
     tickDb(db, cfg, now, agentId);
-    const mods = traitMods(readTraits(db, cfg, agentId), cfg);
+    const mods = modsOf(db, cfg, agentId);
     out = { ok: true, ...applyEventDb(db, mods, { ...input, intensity: I }, "tool", now) };
     syncNeedMoodlets(db, mods, now);
   })();
@@ -788,7 +811,7 @@ const EPISODE_CUES: Array<{ kind: InnerEventKind; role: "user" | "assistant" | "
 ];
 const EPISODE_CUE_INTENSITY = 0.5;
 
-export interface WantInput { what: string; why?: string; cost?: string; costHours?: number; need?: string; tags?: string[]; reward?: number; penalty?: number; expectedSuccess?: number; source?: string }
+export interface WantInput { what: string; /** The thing it is about, in a word or two ("carving"): how it goes becomes part of what they like. */ about?: string; why?: string; cost?: string; costHours?: number; need?: string; tags?: string[]; reward?: number; penalty?: number; expectedSuccess?: number; source?: string }
 export function addWant(agentId: string, cfg: Partial<BrainConfig>, input: WantInput, now = Date.now()): { ok: boolean; error?: string; id?: string } {
   if (!innerLifeEnabled(cfg, agentId)) return { ok: false, error: INNER_OFF };
   const what = oneLine(input.what ?? "", 200);
@@ -809,14 +832,14 @@ export function insertWantDb(db: Database.Database, input: WantInput, now: numbe
   db.prepare(`INSERT INTO inner_wants (id, what, why, cost, cost_hours, source, need, tags_json, reward, penalty, expected_success, wanting, status, created_at, updated_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`).run(
     id, oneLine(input.what, 200), oneLine(input.why ?? "my own idea", 200), input.cost ? oneLine(input.cost, 60) : null, Math.max(0, input.costHours ?? 1),
-    oneLine(input.source ?? "agent", 60), input.need ?? null, JSON.stringify((input.tags ?? []).slice(0, 5)),
+    oneLine(input.source ?? "agent", 60), input.need ?? null, JSON.stringify([...(input.tags ?? []).slice(0, 5), ...(input.about?.trim() ? [`${ABOUT}${oneLine(input.about, 40)}`] : [])]),
     Math.max(0, input.reward ?? 0), Math.max(0, input.penalty ?? 0), input.expectedSuccess !== undefined ? clamp01(input.expectedSuccess) : null,
     clamp01(0.5 + deficit * 0.5), now, now);
   return id;
 }
 
 /** Finish a want. liking 0..1 = how it actually went; liking − wanting is the prediction error. */
-export function resolveWant(agentId: string, cfg: Partial<BrainConfig>, idOrPrefix: string, input: { status: "done" | "dropped"; liking?: number; note?: string }, now = Date.now()): { ok: boolean; error?: string; rpe?: number; want?: string } {
+export function resolveWant(agentId: string, cfg: Partial<BrainConfig>, idOrPrefix: string, input: { status: "done" | "dropped"; liking?: number; note?: string; /** What it was about, in a word or two. */ about?: string }, now = Date.now()): { ok: boolean; error?: string; rpe?: number; want?: string } {
   if (!innerLifeEnabled(cfg, agentId)) return { ok: false, error: INNER_OFF };
   const db = getDb(agentId);
   const p = (idOrPrefix ?? "").trim();
@@ -827,12 +850,14 @@ export function resolveWant(agentId: string, cfg: Partial<BrainConfig>, idOrPref
   let rpe: number | undefined;
   db.transaction(() => {
     tickDb(db, cfg, now, agentId);
-    const mods = traitMods(readTraits(db, cfg, agentId), cfg);
+    const mods = modsOf(db, cfg, agentId);
     if (input.status === "done") {
       const liking = clamp01(typeof input.liking === "number" ? input.liking : 0.6);
       rpe = applyRpe(db, { expected: w.wanting, actual: liking, reason: w.what, source: "want", now, mods });
       if (w.need && isNeed(w.need)) adjustNeed(db, w.need, 0.6, now);
       if (!w.source.startsWith("assigned")) adjustNeed(db, "autonomy", 0.2, now);
+      // Only when they said how it was: nobody likes a thing for having finished it.
+      if (mods.own && typeof input.liking === "number") livedDb(db, { text: w.what, about: input.about ?? tagsOf(w.tags_json).find((t) => t.startsWith(ABOUT))?.slice(ABOUT.length), feel: liking * 2 - 1, chosen: !w.source.startsWith("assigned"), how: input.note, need: isNeed(w.need) ? w.need : null }, now);
       db.prepare("UPDATE inner_wants SET status = 'done', liking = ?, rpe = ?, outcome_note = ?, resolved_at = ?, updated_at = ? WHERE id = ?").run(liking, rpe, input.note ? oneLine(input.note, 200) : null, now, now, w.id);
     } else {
       db.prepare("UPDATE inner_wants SET status = 'dropped', outcome_note = ?, resolved_at = ?, updated_at = ? WHERE id = ?").run(input.note ? oneLine(input.note, 200) : null, now, now, w.id);
@@ -857,7 +882,7 @@ export function innerSleep(agentId: string, cfg: Partial<BrainConfig> = {}, now 
     adjustNeed(db, "rest", 0.35, now);
     db.prepare("UPDATE inner_state SET last_rpe = 0, updated_at = ? WHERE id = 'singleton'").run(now);
     db.prepare("UPDATE inner_wants SET status = 'lapsed', resolved_at = ?, updated_at = ? WHERE status = 'open' AND source LIKE 'need:%' AND created_at < ?").run(now, now, now - 7 * 24 * HOUR);
-    syncNeedMoodlets(db, traitMods(readTraits(db, cfg, agentId), cfg), now);
+    syncNeedMoodlets(db, modsOf(db, cfg, agentId), now);
   })();
   continuitySleep(agentId, cfg, now);
   return true;

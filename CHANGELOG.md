@@ -4,6 +4,16 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### What they come to like, and wants that come from it (no schema change)
+
+On with self-waking; `innerLife.tastes` (`true` / `false`) sets it by itself. Module `inner-tastes.ts`, see docs/INNER-LIFE.md.
+
+- Likes, dislikes, interests and passions grow from what an agent lived and chose, and fade when left alone. Nothing is assigned.
+- A low need turns into a want of their own, or into something new. How often it is something new depends on their traits and on how new things turned out.
+- They get used to what happens every day, so moods differ again and a rare good day stands out.
+- `brain_inner like`; `about` on `want`, `done` and `leave`.
+- Tests: `packages/core/test/inner-tastes.test.ts`.
+
 ### Eyes: what is new, what moved, what they remember seeing (schema v38)
 
 Part of self-waking, so off by default, and only for a host that can draw what an agent has in front of it.

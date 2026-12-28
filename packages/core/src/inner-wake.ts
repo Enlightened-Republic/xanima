@@ -24,7 +24,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getDb, migrateV38 } from "./db.js";
 import type { BrainConfig } from "./types.js";
-import { innerLifeEnabled, innerTickDb, innerSnapshot, innerHasTables, traitMods, NEED_SPECS, INNER_OFF, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
+import { innerLifeEnabled, innerTickDb, innerSnapshot, innerHasTables, traitMods, NEED_SPECS, INNER_OFF, ownIdeaFor, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
 import { durationWords } from "./inner-continuity.js";
 import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
@@ -32,6 +32,7 @@ import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNot
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type HowItWas, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
 import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
 import { noticeTalk } from "./inner-talk.js";
+import { livedDb, tastesOn } from "./inner-tastes.js";
 import { movesDb, keepMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { inFrontDb, keepSightDb, lookForDb, seeDb, sightsDb, SIGHT_H, SIGHT_W, type Glimpse, type SeeOptions, type Sight, type SightInput, type View, type Found } from "./inner-sight.js";
 import { brainBasics, buildEveryday, everydayOn, learn, noticeWorld, readSenses, type Senses } from "./inner-everyday.js";
@@ -312,6 +313,9 @@ function wakePrompt(db: Database.Database, s: InnerSnapshot, top: { kind: "need"
   if (need) out.push(`You're ${FEELING[need.need]}${also ? `, and a bit ${FEELING[also.need]}` : ""}.`);
   const idea = top.kind === "want" ? ownWants(db).find((w) => `want:${w.id}` === top.key) : ownWants(db)[0];
   if (idea) out.push(`One idea keeps coming back to you: ${noEnd(idea.what)}${idea.why && idea.why !== "my own idea" ? ` (${noEnd(idea.why)})` : ""}.`);
+  // What this one would do about it, when there is something they like. An idea, not a task.
+  const own = need ? ownIdeaFor(db, need.need) : null;
+  if (own) out.push(`What comes to mind: ${own}.`);
   if (!need && also) out.push(`You're a bit ${FEELING[also.need]}.`);
   out.push(CLOSE);
   return out.join(" ");
@@ -427,9 +431,13 @@ export function answerToBe(agentId: string, cfg: Partial<BrainConfig>, a: { id: 
   return off ? { ok: false, error: off } : answerTie(getDb(agentId), a.id, a.yes, a.note, now);
 }
 /** Call a plan off, back out of one, or go home from a hangout. */
-export function leaveTogether(agentId: string, cfg: Partial<BrainConfig>, planId: string, note?: string, now = Date.now(), was: HowItWas = {}): MeetResult {
+export function leaveTogether(agentId: string, cfg: Partial<BrainConfig>, planId: string, note?: string, now = Date.now(), was: HowItWas & { /** What it was about, in a word or two. */ about?: string } = {}): MeetResult {
   const off = meetGate(agentId, cfg);
-  return off ? { ok: false, error: off } : leaveDb(getDb(agentId), agentId, cfg, planId, note, now, was);
+  if (off) return { ok: false, error: off };
+  const db = getDb(agentId), there = was.felt !== undefined && openPlans(db, now).some((p) => p.state === "here" && p.id.startsWith(planId)), r = leaveDb(db, agentId, cfg, planId, note, now, was);
+  // How it was with them is part of what they like about the thing itself. A plan called off was like nothing.
+  if (r.ok && there && tastesOn(cfg, agentId)) livedDb(db, { text: r.what ?? "", feel: was.felt!, chosen: true, ...(was.about ? { about: was.about } : {}), ...(was.how ? { how: was.how } : {}), who: r.people ?? [] }, now);
+  return r;
 }
 /** The host carries messages between brains: take them, deliver each, then report them sent. */
 export const takeOut = (agentId: string, cfg: Partial<BrainConfig>): MeetOut[] => (togetherOn(cfg, agentId) ? outDb(getDb(agentId)) : []);

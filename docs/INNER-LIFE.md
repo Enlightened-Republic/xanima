@@ -52,8 +52,9 @@ Each turn gets at most 3 state lines, plus at most 2 continuity lines that appea
 
 - `status`: the header plus traits, needs, dopamine, moodlets and open wants (`format: json` for the raw snapshot).
 - `event {kind, reason?, intensity?, expected?, actual?, tags?}`: the kind is one of collab, hobby, novelty, rest, work, chosen, assigned, success, failure, praise, reward, fine, rejection or pain.
-- `want {what, why?, cost?, cost_hours?, need?, tags?, reward?, penalty?}`
-- `done {want_id, liking?, note?}` / `drop {want_id, note?}`
+- `want {what, why?, about?, cost?, cost_hours?, need?, tags?, reward?, penalty?}`
+- `done {want_id, liking?, note?, about?}` / `drop {want_id, note?}`
+- `like {what, valence, how?, who?, chosen?, sort?}`: what something was like (see What they come to like).
 - `wants {items}`: add a whole list in one call. Each item is a string or `{what, why?, cost?, cost_hours?, need?, tags?}`. Items that match an open want, or an earlier item in the list, are skipped (the match ignores case, punctuation and spacing).
 - `touch {want_id, why?}`: "I am still on this." Restarts the reminder clock for an own want and can rewrite its why.
 - `away {hours?, moved?, note?}`: keep a short note about time away. `moved` is two or three short things that changed.
@@ -270,6 +271,22 @@ A host reports an alert with `recordContact(agentId, cfg, { kind, from, chat, co
 The next `claimWake` then returns a wake of kind `contact`. One wake covers everything that waits. It skips the rest period, because a person answers a text when it comes, but not the stop switch, the breaker or the daily cap (`dailyMax`). Pass `{ busyChats }` with the group chats someone is answering right now, and the others in them wait their turn. What a limit held back is mentioned in the next wake. The owner's messages are never held back, not by the daily cap either; only the stop switch and the breaker are above them.
 
 If the turn fails or is cut off, the message still counts as unread and is tried again.
+
+## What they come to like (with self-waking, off by default)
+
+Module `packages/core/src/inner-tastes.ts`, `innerLife.tastes` (`true` / `false`; unset it follows self-waking). No schema change, no model call.
+
+Nobody is given a hobby, a favourite dish or a thing they can't stand. It comes from what they lived, so two agents who start the same end up wanting different things.
+
+- **Where it comes from.** A want they finished and said how it was (`done` with `liking`; `about` names the thing), a hangout they left with a `valence`, `brain_inner like {what, valence, how, who, chosen, sort}`, and what they say of themselves at the end of a turn ("I love carving"). A remark counts once a day and needs a second day. People are never a taste; that is what bonds are for.
+- **What it is to them** is read from the history each time and not stored: `new`, `like`, `interest` (4 days by choice over a week or more), `passion` (10 days by choice over a month or more), `dislike`, `indifferent`, `faded`. One very strong time is enough for a like or a dislike. Only days that were their own idea make an interest. Choosing something and enjoying it makes them like it a little more.
+- **Fading.** A passing thing is gone in weeks, something they chose many times stays for up to a year. A faded one can still come back.
+- **Wants.** A low need reaches for what they love ("Spend some time on carving", "Ask Wren to have noodles with you", "Find out something about fishing you don't know yet") and not for the plain sentence everyone had. Nothing they dislike is offered, nor what they just did. The pick is weighted, not always the strongest. With nothing of their own yet they get the plain want: an idea is never made up for them. When the need wakes them, the prompt has it as "What comes to mind".
+- **Something new.** For Fun and Inspiration it is sometimes something they have never done. How often starts with their traits and moves with how new things turned out (0.05 to 0.6).
+- **Getting used to things.** What happens every day moves the mood less and less (bad things are got used to more slowly). What is bigger than usual, or has been away for a while, lands in full. Needs are fed as before. There is still no clamp on mood.
+- **Knowing it.** A thing they have a feeling about comes to mind when it is named, in private turns only. The basics have one line of it, and `status` lists it.
+
+At most 200 things are kept, in `meta_kv` (`inner:tastes`), which a brain reset clears.
 
 ## Schema v29 (additive)
 
