@@ -4,6 +4,12 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Being spoken to face to face (no schema change)
+
+- `heard` in what a world says about an agent (`where`): words said to them in person wake them at once, with the words, and each `id` once. A failed turn leaves them to be heard again.
+- `innerLife.selfWake.talksPerHour` (default 40) is their limit. They don't count toward `dailyMax`.
+- Module `inner-heard.ts`, see docs/INNER-LIFE.md. Tests: `packages/core/test/inner-heard.test.ts`.
+
 ### News from a visitor says so (no schema change)
 
 - `news` keeps `visitor: true`, like `waiting` does. A visitor who uses the name of somebody the agent knows is shown as "from a visitor, not the Gano you know", and what they tell causes no jealousy.

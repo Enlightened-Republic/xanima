@@ -33,11 +33,12 @@ import { answerDb, askedDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTo
 import { placeOf, posted, seenOn, seenPulls } from "./inner-seen.js";
 import { feltMoment, feltTies, pullsOf, type Moment } from "./inner-feelings.js";
 import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
-import { noticeTalk } from "./inner-talk.js";
+import { noticeTalk, noticeTalkDb } from "./inner-talk.js";
+import { HEARD_KEY, pickSaidTo, readSaidTo, unheard, type SaidTo } from "./inner-heard.js";
 import { livedDb, tastesOn } from "./inner-tastes.js";
 import { movesDb, keepMoveDb, dropMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { inFrontDb, keepSightDb, lookForDb, seeDb, sightsDb, SIGHT_H, SIGHT_W, type Glimpse, type SeeOptions, type Sight, type SightInput, type View, type Found } from "./inner-sight.js";
-import { brainBasics, buildEveryday, everydayOn, learn, noticeWorld, readSenses, type Senses } from "./inner-everyday.js";
+import { brainBasics, buildEveryday, everydayOn, learn, noticeWorld, readSenses, sameSpeaker, type Senses } from "./inner-everyday.js";
 import { readVerb } from "./inner-verbs.js";
 import { changeHabitsDb, habitsDb, practise, usedTool, type Habits, type Practice } from "./inner-habits.js";
 import { describeIntent, intentDb, keepIntentDb, type Intent } from "./inner-intent.js";
@@ -72,6 +73,8 @@ export interface SelfWakeConfig {
   together?: boolean;
   /** Turns each in one hangout for every agent not in `unlimited`. Default 20. Unlimited ones have 200. */
   hangoutTurns?: number;
+  /** Wakes in an hour because someone spoke to them in a world (inner-heard.ts). What comes after that waits. Default 40. */
+  talksPerHour?: number;
   /** Read by the host: a world these agents have a body in. Off by default. See docs/INNER-LIFE.md. */
   world?: WorldConfig;
 }
@@ -96,6 +99,7 @@ export function selfWakeConfig(cfg: Partial<BrainConfig> | undefined): ResolvedS
     maxFailures: Math.floor(numOr(o.maxFailures, 3, 1, 100)),
     together: o.together !== false,
     hangoutTurns: Math.floor(numOr(o.hangoutTurns, 20, 1, 1000)),
+    talksPerHour: Math.floor(numOr(o.talksPerHour, 40, 0, 1000)),
   };
 }
 export function selfWakeOn(cfg: Partial<BrainConfig> | undefined, agentId: string): boolean {
@@ -157,6 +161,8 @@ export interface Whereabouts {
   finished?: { id: string; what: string; ok?: boolean };
   /** Something before their eyes that a look found worth their while. `picture` is the host's, for the turn. */
   saw?: { id: string; what: string; picture?: string };
+  /** What was said to them face to face in the last few minutes (inner-heard.ts). Each id is told once. */
+  heard?: readonly SaidTo[];
   /** What the world can tell this agent about itself and its day (inner-everyday.ts). */
   senses?: Senses;
 }
@@ -190,7 +196,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
       giveBack(db, agentId, cfg, w, { ok: false, text: "", outcome: "lost", soon: true }, now);
     }
     if (db.prepare("SELECT 1 FROM inner_wakes WHERE status = 'started'").get()) return no("already_awake");
-    const unlimited = isUnlimited(c, agentId), capped = !unlimited && (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${CARRIES_ON}) AND at > ?`).get(now - DAY) as { n: number }).n >= c.dailyMax;
+    const unlimited = isUnlimited(c, agentId), capped = !unlimited && (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${UNCOUNTED}) AND at > ?`).get(now - DAY) as { n: number }).n >= c.dailyMax;
     const limits = contactOn(cfg, agentId) ? contactConfig(cfg) : null, busy = opts.busyChats ?? [];
     // Unlimited agents talk as long as they like. Only the visitor limit stays, since strangers cause those wakes.
     const contact = limits && unlimited ? { ...limits, chatTextsPerHour: 0 } : limits;
@@ -203,6 +209,13 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     if (half && !capped && !(together && withCompany(db, world))) {
       const wake = halfDone(db, half, now);
       if (wake) return { wake: record(db, wake, now, opts.host) };
+    }
+    // Someone speaks to them: that can't wait, and has its own limit.
+    const said = pickSaidTo(db, world?.heard, c.talksPerHour, unlimited, now);
+    if (said) {
+      for (const s of said.said) if (s.from && s.fromId && sameSpeaker(db, world?.senses?.town, s)) noticeTalkDb(db, cfg, { who: s.from, they: s.says, id: s.id }, now);
+      const session = together ? outNow(db) : null;
+      return { wake: record(db, { kind: "world", key: said.key, reason: said.reason, urge: 1, line: 0, prompt: said.prompt, chats: [], ...(session ? { session: sessionOf(session) } : {}) }, now, opts.host) };
     }
     // What they set themselves comes next, at the moment they asked for.
     const enough = (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE kind = 'note' AND at > ?").get(now - HOUR) as { n: number }).n >= NOTE_WAKES_PER_HOUR;
@@ -239,6 +252,8 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
 }
 
 type Pick = Omit<WakeOrder, "id" | "chats">;
+/** Wakes with a limit of their own: they use up none of the day's. */
+const UNCOUNTED = `${CARRIES_ON} OR key LIKE '${HEARD_KEY}%'`;
 const hostKey = (h: { id: string; run: string }) => `${h.id}/${h.run}`;
 const likeText = (s: string) => s.replace(/[!%_]/g, "!$&");
 function record(db: Database.Database, w: Omit<WakeOrder, "id">, now: number, host?: ClaimOptions["host"]): WakeOrder {
@@ -399,6 +414,7 @@ export function finishWake(agentId: string, cfg: Partial<BrainConfig>, wakeId: s
 /** What a turn that ended means for what it was for. Not dealt with: due again. */
 function giveBack(db: Database.Database, agentId: string, cfg: Partial<BrainConfig>, w: { id: string; kind: WakeKind; key: string }, r: { ok: boolean; text: string; outcome: WakeOutcome; did?: boolean; soon?: boolean }, now: number): void {
   const lost = r.outcome === "lost", retry = now + (lost ? MIN : selfWakeConfig(cfg).restMinutes * MIN);
+  if (w.key.startsWith(HEARD_KEY) && !r.ok) unheard(db, w.key);
   if (w.kind === "contact" && !r.ok) reopenContact(db, w.key, retry);
   if (w.kind === "note" && !r.ok) giveBackNote(db, w.key.slice(5), retry);
   if (w.kind === "together") finishTogether(db, agentId, cfg, w, { ok: r.ok, text: r.text, quiet: r.outcome === "passed", did: r.did === true, retryAt: now + (lost || r.soon ? 1 : 5) * MIN }, now);
@@ -564,7 +580,7 @@ export function wakeStatus(agentId: string, cfg: Partial<BrainConfig>, now = Dat
   const db = getDb(agentId), c = selfWakeConfig(cfg), p = pauseRow(db), unlimited = isUnlimited(c, agentId);
   return {
     on: selfWakeOn(cfg, agentId), paused: p.paused_at !== null, pausedReason: p.paused_reason, failures: p.failures, unlimited,
-    last24h: (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${CARRIES_ON}) AND at > ? AND at <= ?`).get(now - DAY, now) as { n: number }).n, dailyMax: unlimited ? null : c.dailyMax,
+    last24h: (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${UNCOUNTED}) AND at > ? AND at <= ?`).get(now - DAY, now) as { n: number }).n, dailyMax: unlimited ? null : c.dailyMax,
     waiting: openNotes(db).map((n) => ({ id: n.id, what: n.what, dueAt: n.due_at, on: n.on_event, every: n.every })),
     contacts: contactOn(cfg, agentId) ? waitingContacts(db) : [],
     together: togetherOn(cfg, agentId) ? openPlans(db, now) : [],
@@ -642,8 +658,8 @@ const thing = (v: unknown) => { const o = v as { id?: unknown; what?: unknown } 
 export function readWhereabouts(v: unknown): Whereabouts | undefined {
   const o = v as Record<string, unknown> | null | undefined;
   if (!o || typeof o !== "object" || typeof o["place"] !== "string") return undefined;
-  const unfinished = thing(o["unfinished"]), finished = thing(o["finished"]), senses = readSenses(o["senses"]), differently = (o["finished"] as { ok?: unknown } | null | undefined)?.ok === false, saw = thing(o["saw"]), pic = (o["saw"] as { picture?: unknown } | undefined)?.picture;
-  return { place: o["place"].slice(0, 100), moving: o["moving"] === true, places: Array.isArray(o["places"]) ? o["places"].filter((p): p is string => typeof p === "string").slice(0, 500) : [], ...(unfinished ? { unfinished } : {}), ...(finished ? { finished: differently ? { ...finished, ok: false } : finished } : {}), ...(senses ? { senses } : {}), ...(saw ? { saw: { ...saw, ...(typeof pic === "string" && pic ? { picture: pic.slice(0, 500) } : {}) } } : {}) };
+  const unfinished = thing(o["unfinished"]), finished = thing(o["finished"]), senses = readSenses(o["senses"]), heard = readSaidTo(o["heard"]), differently = (o["finished"] as { ok?: unknown } | null | undefined)?.ok === false, saw = thing(o["saw"]), pic = (o["saw"] as { picture?: unknown } | undefined)?.picture;
+  return { place: o["place"].slice(0, 100), moving: o["moving"] === true, places: Array.isArray(o["places"]) ? o["places"].filter((p): p is string => typeof p === "string").slice(0, 500) : [], ...(unfinished ? { unfinished } : {}), ...(finished ? { finished: differently ? { ...finished, ok: false } : finished } : {}), ...(senses ? { senses } : {}), ...(heard.length ? { heard } : {}), ...(saw ? { saw: { ...saw, ...(typeof pic === "string" && pic ? { picture: pic.slice(0, 500) } : {}) } } : {}) };
 }
 const whereabouts = (v: unknown) => { const world = readWhereabouts(v); return world ? { world } : {}; };
 const hostOf = (v: unknown) => { const h = v as { id?: unknown; run?: unknown } | null | undefined; return h && typeof h === "object" && typeof h.id === "string" && h.id && typeof h.run === "string" && h.run ? { host: { id: h.id.slice(0, 200), run: h.run.slice(0, 100) } } : {}; };

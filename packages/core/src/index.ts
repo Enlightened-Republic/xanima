@@ -445,4 +445,6 @@ export {
 export type { IdentityConfig, IdentityRequest, IdentityResult, IdentityChangeRow, AttestedProvenance, IdentityStatus, IdentityLine } from "./identity.js";
 export type { Tie, TieResult, TieBody } from "./inner-ties.js";
 export { noticeTalk, talkWords, TALK_GAP } from "./inner-talk.js";
+export { readSaidTo } from "./inner-heard.js";
+export type { SaidTo } from "./inner-heard.js";
 export type { Talk, TalkInput } from "./inner-talk.js";

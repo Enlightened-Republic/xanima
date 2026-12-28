@@ -204,6 +204,12 @@ function meet(k: Kept, town: string | undefined, x: Speaker): void {
   const ids = new Map(Object.entries(k.ids ?? {})), here = new Map(Object.entries(ids.get(town) ?? {}));
   k.ids = Object.fromEntries(ids.set(town, Object.fromEntries(here.set(nameKey(x.from), x.fromId))));
 }
+/** Someone speaks to them in this world. False when they took the name of somebody else who was there first. */
+export function sameSpeaker(db: Database.Database, town: string | undefined, x: Speaker): boolean {
+  const k = load(db), known = sameOne(k, town, x);
+  if (known === undefined && town) { meet(k, town, x); save(db, k); }
+  return known !== false;
+}
 /** Answers and mentions are talking too, whichever of the town and the feed reports them first. A reaction isn't.
  *  Only with a `fromId`: anybody can type a name, and "this is Gano" proves nothing. Where the world says
  *  which one it is, it has to be the same one as before, too. The host's own news is about people it knows itself. */
