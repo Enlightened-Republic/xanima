@@ -23,6 +23,7 @@ import { getDb } from "./db.js";
 import { contactConfig, describeWaiting, waitingContacts } from "./inner-contact.js";
 import { durationWords, listBonds, type BondView } from "./inner-continuity.js";
 import { innerHasTables, innerLifeEnabled, innerSnapshot, innerTickDb, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
+import { feelingsOn, feltPang, heartFor, heartWords, reminded } from "./inner-feelings.js";
 import { noticeTalk } from "./inner-talk.js";
 import { tastesLine, tastesNamed, tastesOn } from "./inner-tastes.js";
 import { selfWakeOn, type Whereabouts } from "./inner-wake.js";
@@ -157,7 +158,7 @@ const MOODS: Record<string, string> = { happy: "happy", good: "in a good mood", 
 /** The header in words, for whoever has this on: how they feel and what they'd like, without the numbers. */
 export function innerWords(s: InnerSnapshot): string {
   const m = s.moodlets.find((x) => !x.need), w = s.topWant;
-  return `[inner] ${[feelingOf(s, []), m ? `${m.label}: ${end(text(m.reason, 60))}` : "", w ? `You'd like to: ${text(w.what, 90)} (${text(w.why, 60)}).` : ""].filter(Boolean).join(" ")}`;
+  return `[inner] ${[feelingOf(s, []), m ? (m.source.startsWith("feel:") ? `${m.label}.` : `${m.label}: ${end(text(m.reason, 60))}`) : "", w ? `You'd like to: ${text(w.what, 90)} (${text(w.why, 60)}).` : ""].filter(Boolean).join(" ")}`;
 }
 const feeling = (agentId: string, cfg: Partial<BrainConfig>, body: string[], now: number): string => feelingOf(innerSnapshot(agentId, cfg, now), body);
 function feelingOf(s: InnerSnapshot | null, body: string[]): string {
@@ -249,6 +250,14 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
     // Whoever walks up or is spoken of comes to mind with them.
     const people = bonds.filter((b) => near.some((p) => !!p.name && nameKey(p.name) === nameKey(b.who)) || named(b.who, about)).slice(0, 2);
     for (const b of people) L.push([`who:${nameKey(b.who)}`, end(personWords(b, now))]);
+    if (feelingsOn(cfg, agentId)) {
+      feltPang(db, cfg, agentId, s.news ?? [], bonds, now);
+      for (const b of people) {
+        reminded(db, cfg, agentId, b, now);
+        L.push([`known:heart:${nameKey(b.who)}`, heartFor(db, b, now, near.some((p) => !!p.name && nameKey(p.name) === nameKey(b.who)))]);
+      }
+      L.push(["heart", heartWords(db, now)]);
+    }
     L.push(["feels", s.feels?.length ? `You're ${list(s.feels)}.` : ""]); // the rest of how they feel is in the header (innerWords)
     L.push(["promises", promises(agentId, cfg, 3, now)]);
     // What the world says about unread things has the words in it. Without that, what the phone, the mail and the feed were seen to hold.

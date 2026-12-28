@@ -43,6 +43,7 @@ import { identityFields } from "./identity.js";
 import { everydayOn, innerWords } from "./inner-everyday.js";
 import type { BrainConfig } from "./types.js";
 import { talksInTurns } from "./inner-talk.js";
+import { feelTick } from "./inner-feelings.js";
 import { livedDb, ownIdeaDb, settleDb, tastesOn } from "./inner-tastes.js";
 import { continuityTurn, continuitySleep, type WantResurfaceConfig, type AwayConfig, type WeatherConfig, type BondsConfig } from "./inner-continuity.js";
 import type { SelfWakeConfig } from "./inner-wake.js";
@@ -255,10 +256,12 @@ export interface InnerLifeConfig {
   everyday?: boolean;
   /** What they come to like and dislike, wants that come from it, and getting used to things (inner-tastes.ts). Default: on with selfWake. */
   tastes?: boolean;
+  /** What they feel for each other and about what happens: love, missing someone, heartbreak and the rest (inner-feelings.ts). Default: on with selfWake. */
+  feelings?: boolean;
 }
 // the continuity keys are resolved by continuityConfig (inner-continuity.ts) and selfWake by selfWakeConfig (inner-wake.ts), not here
 type OptKeys = "traits" | "needRates" | "traitsByAgent" | "ownerSessionIds" | "ownerAllowFrom" | "episodeCueSkip" | "excludeAgents";
-type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake" | "leftOff" | "everyday" | "tastes";
+type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake" | "leftOff" | "everyday" | "tastes" | "feelings";
 export function innerConfig(cfg: Partial<BrainConfig> | undefined): Required<Omit<InnerLifeConfig, OptKeys | ContinuityKeys>> & Pick<InnerLifeConfig, OptKeys> {
   const raw = (cfg as { innerLife?: boolean | InnerLifeConfig } | undefined)?.innerLife;
   // Off unless asked for. `true` turns it on; so does an object (writing the block is opting in)
@@ -348,8 +351,8 @@ export function readTraits(db: Database.Database, cfg?: Partial<BrainConfig>, ag
 interface TraitMods { rate: Record<Need, number>; weight: Record<Need, number>; pos: number; neg: number; duration: number; rpeNeg: number; lossAversion: number; restLoad: number; praise: number; wants: Set<Need>; feeds: Partial<Record<InnerEventKind, Partial<Record<Need, number>>>>;
   /** Tastes are on: wants come from what they like, and they get used to things. The traits are the known ones, with their strength. */
   own?: Array<{ key: string; strength: number }> }
-/** The traits of this agent at work, and whether its tastes are on. */
-function modsOf(db: Database.Database, cfg: Partial<BrainConfig>, agentId?: string): TraitMods {
+/** @internal The traits of this agent at work, and whether its tastes are on. */
+export function modsOf(db: Database.Database, cfg: Partial<BrainConfig>, agentId?: string): TraitMods {
   const traits = readTraits(db, cfg, agentId), m = traitMods(traits, cfg);
   return agentId !== undefined && tastesOn(cfg, agentId) ? { ...m, own: traits.flatMap((t) => resolveTrait(t).effects) } : m;
 }
@@ -613,6 +616,9 @@ function tickDb(db: Database.Database, cfg: Partial<BrainConfig>, now: number, a
     const n = (db.prepare("SELECT COUNT(*) AS n FROM edges WHERE type IN ('contradicts','supersedes') AND created_at > ? AND created_at <= ?").get(from, now) as { n: number }).n;
     if (n) adjustNeed(db, "inspiration", 0.08 * n, now);
   } catch { /* ok */ }
+
+  // 5. who they miss, and who is back
+  if (agentId !== undefined) feelTick(db, cfg, agentId, now);
 
   expireMoodlets(db, now, s.mood_state);
   syncNeedMoodlets(db, mods, now);
@@ -968,7 +974,7 @@ export function formatInnerHeader(s: InnerSnapshot): string {
   const top = picked.map((m) => {
     const emoji = m.need ? NEED_SPECS[m.need].lowEmoji : (EVENT_EMOJI[m.key] ?? (m.valence > 0 ? "🙂" : "🙁"));
     const left = m.expiresAt ? `, ${hoursLabel(m.expiresAt - now)} left` : m.need ? ", until met" : "";
-    return `${emoji} ${m.label} ${m.intensity.toFixed(2)} (${oneLine(m.reason, 50)}${left})`;
+    return `${emoji} ${m.label} ${m.intensity.toFixed(2)} (${m.source.startsWith("feel:") ? "yours alone" : oneLine(m.reason, 50)}${left})`; // this line also shows in group chats
   });
   const more = s.moodlets.length > 2 ? ` +${s.moodlets.length - 2} more` : "";
   const da = s.dopamine;

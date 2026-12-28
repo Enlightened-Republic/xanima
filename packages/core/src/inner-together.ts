@@ -25,6 +25,7 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { durationWords, bondUpdate, unsettledWith, whatTheyAre, lastTalkWith } from "./inner-continuity.js";
+import { feltTies } from "./inner-feelings.js";
 import { answerTie, deliverTie, giveTies, lostTie, lostTurns, saidToTie, tieNews, toldTies, type TieBody, type TieIn } from "./inner-ties.js";
 import { noticeTalkDb } from "./inner-talk.js";
 import { innerEvent } from "./inner-life.js";
@@ -273,7 +274,7 @@ export function pickTogether(db: Database.Database, agentId: string, cfg: Partia
   const asked = (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE key LIKE 'together-ask:%' AND at > ?").get(now - HOUR) as { n: number }).n;
   // What two are to each other: asked, answered, ended. Between people who are out together, or about to be, it is said there.
   const out = all.filter((m) => m.mine === "here" || (m.mine === "yes" && m.at <= now)), tie = o.capped ? undefined : tieNews(db, { not: out.flatMap((m) => here(peopleOf(m)).map((p) => p.name)) }).find((t) => !t.asked || asked < ASKS_PER_HOUR);
-  if (tie) return { after: (wakeId) => giveTies(db, [tie.id], wakeId), pick: { ...base, key: `together-${tie.asked ? "ask:tie" : "tie"}:${tie.id}`, reason: tie.asked ? `${tie.who} asks about you two` : `about you and ${tie.who}`, chats: [], prompt: `${tie.text}${tie.asked ? between_(db, cfg, [tie.who], now) : " How you feel about it is yours. You can talk to someone, be with it, or let it pass. If you let it pass, say so."}` } };
+  if (tie) return { after: (wakeId) => { giveTies(db, [tie.id], wakeId); feltTies(db, cfg, agentId, [tie.id], now); }, pick: { ...base, key: `together-${tie.asked ? "ask:tie" : "tie"}:${tie.id}`, reason: tie.asked ? `${tie.who} asks about you two` : `about you and ${tie.who}`, chats: [], prompt: `${tie.text}${tie.asked ? between_(db, cfg, [tie.who], now) : " How you feel about it is yours. You can talk to someone, be with it, or let it pass. If you let it pass, say so."}` } };
   if (!o.capped) for (const m of all) {
     const ps = peopleOf(m), key = (k: string) => `together-${k}:${m.id}`;
     if (m.mine === "asked" && !m.told && asked < ASKS_PER_HOUR) {
@@ -294,7 +295,7 @@ export function pickTogether(db: Database.Database, agentId: string, cfg: Partia
 
   const free = (m: Row) => !o.busy.includes(m.id) && m.ready_at <= now;
   const mine = all.find((m) => m.mine === "here");
-  if (mine) return free(mine) && !elsewhere(mine, o.world) ? carryOn(db, cfg, mine, all, o) : null;
+  if (mine) return free(mine) && !elsewhere(mine, o.world) ? carryOn(db, agentId, cfg, mine, all, o) : null;
   if (o.capped) return null;
   for (const m of all) {
     const ps = peopleOf(m), host = ps[0]!;
@@ -308,7 +309,7 @@ export function pickTogether(db: Database.Database, agentId: string, cfg: Partia
     if (!m.host && host.status === "yes" && now - Math.max(m.at, m.touched_at) < HOST_LATE) continue; // the one who asked goes first
     db.prepare("UPDATE inner_meetups SET mine = 'here', opened_at = ?, touched_at = ? WHERE id = ?").run(now, now, m.id);
     send(db, reachable(ps), { kind: "here", meetup: m.id }, now);
-    return carryOn(db, cfg, get(db, m.id)!, all, o);
+    return carryOn(db, agentId, cfg, get(db, m.id)!, all, o);
   }
   return null;
 }
@@ -317,7 +318,7 @@ export function pickTogether(db: Database.Database, agentId: string, cfg: Partia
 /** What is between this agent and them: what they are to each other, and what was never settled. */
 const between_ = (db: Database.Database, cfg: Partial<BrainConfig>, who: string[], now: number) => [...who.map((w) => whatTheyAre(db, cfg, w, now)).filter(Boolean).slice(0, 3), ...who.map((w) => unsettledWith(db, cfg, w, now)).filter(Boolean).slice(0, 2), ...(who.length === 1 ? [lastTalkWith(db, cfg, who[0]!, now)].filter(Boolean) : [])].map((s) => ` ${s}`).join("");
 
-function carryOn(db: Database.Database, cfg: Partial<BrainConfig>, m: Row, all: Row[], o: { now: number; maxTurns: number; world?: Whereabouts }): { pick: TogetherPick; after: (wakeId: string) => void } | null {
+function carryOn(db: Database.Database, agentId: string, cfg: Partial<BrainConfig>, m: Row, all: Row[], o: { now: number; maxTurns: number; world?: Whereabouts }): { pick: TogetherPick; after: (wakeId: string) => void } | null {
   const ps = peopleOf(m), first = m.turns === 0, with_ = here(ps);
   const lines = db.prepare("SELECT * FROM inner_meet_lines WHERE meetup = ? AND given_to IS NULL ORDER BY at, rowid").all(m.id) as Line[];
   const allQuiet = !m.quiet && with_.length > 0 && with_.every((p) => p.quiet);
@@ -348,7 +349,7 @@ function carryOn(db: Database.Database, cfg: Partial<BrainConfig>, m: Row, all: 
   if (last && !alone) db.prepare("UPDATE inner_meetups SET leaving = 1 WHERE id = ?").run(m.id);
   return {
     pick: { kind: "together", key: `${first ? "together-open" : "together"}:${m.id}`, reason: `${m.what} with ${names(coming(ps)) || names(ps)}`, urge: 1, line: 0, prompt: L.join("\n"), chats: [m.id], session: sessionOf(m.id) },
-    after: (wakeId) => { giveTies(db, ties.map((t) => t.id), wakeId); for (const l of lines) db.prepare("UPDATE inner_meet_lines SET given_to = ? WHERE id = ?").run(wakeId, l.id); },
+    after: (wakeId) => { giveTies(db, ties.map((t) => t.id), wakeId); feltTies(db, cfg, agentId, ties.map((t) => t.id), o.now); for (const l of lines) db.prepare("UPDATE inner_meet_lines SET given_to = ? WHERE id = ?").run(wakeId, l.id); },
   };
 }
 
@@ -361,7 +362,7 @@ export function finishTogether(db: Database.Database, agentId: string, cfg: Part
   const question = /^together-ask:tie:(.+)$/.exec(wake.key)?.[1];
   if (question) { // said it without the tool
     const yes = r.ok && !r.quiet ? saidToTie(r.text) : null;
-    if (yes !== null) answerTie(db, question, yes, undefined, now);
+    if (yes !== null) { const t = answerTie(db, question, yes, undefined, now); if (t?.id) feltTies(db, cfg, agentId, [t.id], now, true); }
     return;
   }
   const [, kind, id] = /^together(?:-([a-z]+))?:(.+)$/.exec(wake.key) ?? [], m = id ? get(db, id) : undefined;

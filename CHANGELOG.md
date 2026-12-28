@@ -4,6 +4,16 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### What they feel: love, missing someone, heartbreak and the rest (no schema change)
+
+On with self-waking; `innerLife.feelings` (`true` / `false`) sets it by itself. Module `inner-feelings.ts`, see docs/INNER-LIFE.md.
+
+- Feelings come from what happened between two people and go as deep as what they have lived. The brain gives the sensation; the agent names it. It never says "love" before they do.
+- Missing someone grows with a silence that is longer than usual for those two, and can wake them. Heartbreak comes in waves that get weaker. Good company helps, making up helps more.
+- `brain_inner feel` for any feeling, in their own word. Plain sentences such as "I miss Wren" count too.
+- Never aimed at the owner as missing, jealousy or heartbreak. Names show in private turns only.
+- Tests: `packages/core/test/inner-feelings.test.ts`.
+
 ### What they come to like, and wants that come from it (no schema change)
 
 On with self-waking; `innerLife.tastes` (`true` / `false`) sets it by itself. Module `inner-tastes.ts`, see docs/INNER-LIFE.md.

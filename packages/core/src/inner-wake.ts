@@ -30,6 +30,7 @@ import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type HowItWas, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
+import { feltTies, pullsOf } from "./inner-feelings.js";
 import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
 import { noticeTalk } from "./inner-talk.js";
 import { livedDb, tastesOn } from "./inner-tastes.js";
@@ -272,7 +273,7 @@ function strongest(db: Database.Database, agentId: string, cfg: Partial<BrainCon
     const w = db.prepare("SELECT at, status FROM inner_wakes WHERE key = ? AND status != 'failed' ORDER BY at DESC, rowid DESC LIMIT 1").get(key) as { at: number; status: string } | undefined;
     return !!w && now - w.at < c.sameWantHours * HOUR * (w.status === "passed" ? 2 : 1);
   };
-  const found: Array<{ kind: "need" | "want"; key: string; reason: string; urge: number; line: number }> = [];
+  const found: Array<{ kind: "need" | "want"; key: string; reason: string; urge: number; line: number; prompt?: string }> = [];
   for (const n of s.needs) {
     if (n.need === "rest") continue; // tired is a reason to stay asleep
     const key = `need:${n.need}`, line = wakeLine(agentId, key, mods.wants.has(n.need), rest, lastWakeAt);
@@ -283,8 +284,13 @@ function strongest(db: Database.Database, agentId: string, cfg: Partial<BrainCon
     const urge = w.wanting * Math.min(1, (now - (w.touched_at ?? w.created_at)) / HOUR / OWN_WANT_RIPE_H);
     if (urge >= line && !quiet(key)) found.push({ kind: "want", key, reason: w.what, urge, line });
   }
+  // Missing someone gets people up. The line is that of the need for the people they care about.
+  for (const p of pullsOf(db, now)) {
+    const line = wakeLine(agentId, p.key, mods.wants.has("relatedness"), rest, lastWakeAt);
+    if (p.urge >= line && !quiet(p.key)) found.push({ kind: "need", key: p.key, reason: `missing ${p.who}`, urge: p.urge, line, prompt: `${p.prompt} ${CLOSE}` });
+  }
   const top = found.sort((a, b) => b.urge / b.line - a.urge / a.line)[0];
-  return top ? { ...top, prompt: wakePrompt(db, s, top, now) } : null;
+  return top ? { ...top, prompt: top.prompt ?? wakePrompt(db, s, top, now) } : null;
 }
 
 interface OwnWant { id: string; what: string; why: string; wanting: number; created_at: number; touched_at: number | null }
@@ -415,20 +421,25 @@ export function answerInvite(agentId: string, cfg: Partial<BrainConfig>, a: { pl
   const off = meetGate(agentId, cfg);
   return off ? { ok: false, error: off } : answerDb(getDb(agentId), a.planId, a.yes, a.note, now);
 }
+/** What came of it is felt by the one who did it, too. My own no is no blow to me. */
+function felt<T extends TieResult | null>(agentId: string, cfg: Partial<BrainConfig>, r: T, now: number): T {
+  if (r?.ok && r.id) feltTies(getDb(agentId), cfg, agentId, [r.id], now, true);
+  return r;
+}
 /** Ask someone to be something together with you ("a couple", "best friends"). They answer when they know. */
 export function askToBe(agentId: string, cfg: Partial<BrainConfig>, a: { who: string; what: string; note?: string }, now = Date.now()): TieResult {
   const off = meetGate(agentId, cfg);
-  return off ? { ok: false, error: off } : askTie(getDb(agentId), cfg, a, now);
+  return off ? { ok: false, error: off } : felt(agentId, cfg, askTie(getDb(agentId), cfg, a, now), now);
 }
 /** End what you two are, or take a question back. One is enough. */
 export function endBeing(agentId: string, cfg: Partial<BrainConfig>, a: { who: string; what?: string; note?: string }, now = Date.now()): TieResult {
   const off = meetGate(agentId, cfg);
-  return off ? { ok: false, error: off } : endTie(getDb(agentId), cfg, a, now);
+  return off ? { ok: false, error: off } : felt(agentId, cfg, endTie(getDb(agentId), cfg, a, now), now);
 }
 /** Answer what someone asked you two to be. Null when no such question is waiting. */
 export function answerToBe(agentId: string, cfg: Partial<BrainConfig>, a: { id: string; yes: boolean; note?: string }, now = Date.now()): TieResult | null {
   const off = meetGate(agentId, cfg);
-  return off ? { ok: false, error: off } : answerTie(getDb(agentId), a.id, a.yes, a.note, now);
+  return off ? { ok: false, error: off } : felt(agentId, cfg, answerTie(getDb(agentId), a.id, a.yes, a.note, now), now);
 }
 /** Call a plan off, back out of one, or go home from a hangout. */
 export function leaveTogether(agentId: string, cfg: Partial<BrainConfig>, planId: string, note?: string, now = Date.now(), was: HowItWas & { /** What it was about, in a word or two. */ about?: string } = {}): MeetResult {

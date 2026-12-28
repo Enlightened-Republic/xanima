@@ -22,6 +22,7 @@
  * Note on imports: inner-life.ts, inner-ties.ts and this module import each other. Imported
  * names are only used inside function bodies, never at module load.
  */
+import { feltTogether } from "./inner-feelings.js";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getDb } from "./db.js";
@@ -251,7 +252,7 @@ export function composeAwayItems(db: Database.Database, from: number, now: numbe
   }
   const setIn = db.prepare("SELECT need FROM inner_moodlets WHERE need IS NOT NULL AND ended_at IS NULL AND created_at > ? AND created_at <= ? ORDER BY intensity DESC").all(from, now) as Array<{ need: string }>;
   if (setIn.length) items.push(`I started feeling ${list(setIn.slice(0, 2).map((r) => NEED_WORDS[r.need as Need] ?? r.need))}`);
-  const wore = db.prepare("SELECT label, reason FROM inner_moodlets WHERE need IS NULL AND ended_at > ? AND ended_at <= ? ORDER BY (ended_at - created_at) DESC LIMIT 1").get(from, now) as { label: string; reason: string } | undefined;
+  const wore = db.prepare("SELECT label, reason FROM inner_moodlets WHERE need IS NULL AND key NOT LIKE 'feel:%' AND ended_at > ? AND ended_at <= ? ORDER BY (ended_at - created_at) DESC LIMIT 1").get(from, now) as { label: string; reason: string } | undefined;
   if (wore) { const r = cleanReason(wore.reason); items.push(`${wore.label} wore off${r ? ` (${r})` : ""}`); }
   const lapsed = db.prepare("SELECT what FROM inner_wants WHERE status = 'lapsed' AND resolved_at > ? AND resolved_at <= ? ORDER BY resolved_at DESC").all(from, now) as Array<{ what: string }>;
   if (lapsed.length) items.push(`a want lapsed (${oneLine(lapsed[0]!.what, 50)}${lapsed.length > 1 ? `, and ${lapsed.length - 1} more` : ""})`);
@@ -389,6 +390,7 @@ function cleanReason(reason: string): string | null {
 }
 /** "proud (shipped the walk clip)", "inspired from talking with a friend", "frustrated about the bridge build", "lonely". */
 export function feelingPhrase(m: { key: string; label: string; reason: string; need: string | null }): string {
+  if (m.key.startsWith("feel:")) return m.label.toLowerCase(); // whom it is about is theirs: this shows in group chats too
   if (m.need && (NEEDS as readonly string[]).includes(m.need)) return NEED_WORDS[m.need as Need];
   const adj = FEELING_WORDS[m.key] ?? m.label.toLowerCase();
   const r = cleanReason(m.reason);
@@ -643,6 +645,11 @@ export function listBonds(agentId: string, cfg: Partial<BrainConfig>, now = Date
   if (!db || !c) return [];
   return listBondsDb(db, c, now);
 }
+/** @internal All bonds on an open db; none when bonds are off. */
+export function bondsIn(db: Database.Database, cfg: Partial<BrainConfig>, now: number): BondView[] {
+  const c = continuityConfig(cfg).bonds;
+  return c ? listBondsDb(db, c, now) : [];
+}
 function listBondsDb(db: Database.Database, c: Required<BondsConfig>, now: number): BondView[] {
   return (db.prepare("SELECT * FROM inner_bonds ORDER BY COALESCE(last_event_at, created_at) DESC").all() as BondRow[]).map((b) => bondView(db, b, c, now));
 }
@@ -729,6 +736,7 @@ export function bondUpdate(agentId: string, cfg: Partial<BrainConfig>, input: Bo
       if (input.keep === true || input.settle === "made_up" || Math.abs(v) >= MOMENT_AT) keepMoment(db, b.id, said, v, now);
       if (v < 0 && (input.unsettled ?? v <= UNSETTLED_AT)) openRift(db, b.id, said, v, now);
       if (fed) adjustNeedDb(db, "relatedness", fed, now);
+      feltTogether(db, cfg, agentId, b.id, said, v, input.settle, now);
       logInnerEventDb(db, "bond", `${b.who}: ${said}`, Math.abs(v), null, { who: b.who, valence: v, fed: Math.round(fed * 1000) / 1000 }, now);
     }
     return null;

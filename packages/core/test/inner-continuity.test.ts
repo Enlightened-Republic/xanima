@@ -574,7 +574,7 @@ describe("inner continuity: header budget, off switches, tool", () => {
     expect(j.continuity.ownWants).toHaveLength(2);
     expect(j.continuity.awayNotes).toHaveLength(1);
     expect(call({ action: "bond", who: "Ines", remove: true }).text).toBe("Bond with Ines forgotten.");
-    expect(call({ action: "nonsense" }).text).toMatch(/action must be status, event, want, wants, done, drop, touch, away, bond, wake_me, unwake, invite, answer, leave, ask, end, now or like/);
+    expect(call({ action: "nonsense" }).text).toMatch(/action must be status, event, want, wants, done, drop, touch, away, bond, wake_me, unwake, invite, answer, leave, ask, end, now, like or feel/);
     closeDb(id);
   });
 });

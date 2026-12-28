@@ -26,6 +26,7 @@ import { openPlans } from "./inner-together.js";
 import { openNotes, noteLine } from "./inner-notes.js";
 import { everydayOn } from "./inner-everyday.js";
 import { deedsIn, noticePromises } from "./inner-promises.js";
+import { noticeFeelings } from "./inner-feelings.js";
 import { noticeTastes } from "./inner-tastes.js";
 import { writeNode } from "./nodes.js";
 import { contactConfig } from "./inner-contact.js";
@@ -122,6 +123,7 @@ function takeNote(agentId: string, cfg: Partial<BrainConfig>, session: string, s
   const asked = to === "self" ? undefined : (db.prepare("SELECT content FROM episodes WHERE session_id = ? AND role = 'user' AND created_at > ? AND created_at <= ? ORDER BY created_at DESC LIMIT 1").get(session, now - COLD, now) as { content: string } | undefined)?.content;
   noticePromises(agentId, { text: own, to, ...(asked ? { asked } : {}) }, now);
   noticeTastes(agentId, cfg, own, now);
+  noticeFeelings(agentId, cfg, own, to, now);
   // Heartbeat turns are left out of the conversation log as noise. What they did in one is no noise to them.
   if (HEARTBEAT.test(session)) diary(db, agentId, deedsIn(own), now);
 }

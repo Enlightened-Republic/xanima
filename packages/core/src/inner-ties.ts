@@ -7,7 +7,7 @@
  *   - What you are together ("a couple", "best friends", "a band") takes both: one asks, the other
  *     answers when they know, and either can end it. Any words will do.
  *
- * The brain never proposes, scores or decides any of it. It carries the question, keeps the answer
+ * The brain never proposes, scores or decides any of it. (What it feels like is in inner-feelings.ts.) It carries the question, keeps the answer
  * and remembers since when. Each keeps their own copy; the messages travel with those of
  * inner-together.ts. Out together, a question is part of the conversation. Otherwise it wakes the
  * other once.
@@ -41,6 +41,8 @@ const withThem = (db: Database.Database, bondId: string) => db.prepare(`${SELECT
 const send = (db: Database.Database, to: string, body: TieBody, now: number) => { db.prepare("INSERT INTO inner_meet_out (id, to_name, body, at) VALUES (?, ?, ?, ?)").run(randomUUID(), to, JSON.stringify(body), now); };
 
 const ROMANTIC = /\b(?:couples?|dat(?:e|es|ing)|girl\s?friends?|boy\s?friends?|partners?|lovers?|romantic\w*|romance|marry|married|marriage|husband|wife|wives|spouses?|fianc\S*|engaged|crush\w*|sweethearts?|soul\s?mates?|in love|exclusive|be mine|going steady|going out)\b/iu;
+/** @internal Is this about being lovers? */
+export const romantic = (words: string): boolean => ROMANTIC.test(words);
 const YOUNG = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven)teen|teen\w*|child|kid|minor)\b/i;
 /** Does their identity give an age under 18? */
 export function isMinor(db: Database.Database): boolean {

@@ -146,7 +146,7 @@ The last 30 exchanges per bond are kept, and there can be at most 50 bonds.
 - *Together:* `ask {who, what: "a couple", note?}`. The other is woken once (it shares the limit of 6 an hour with invitations), or hears it in the conversation when the two are out together, and answers when they know: `answer {plan_id, yes, note?}`. A plain "Yes." or "No." to that wake counts too; a hesitant one, or silence, leaves the question open. Both asking the same thing is a yes from both. After a no the same question waits three days.
 - *Over:* `end {who, what?, note?}` by either of them, also to take back a question. The other hears it in their words. It stays part of their history, and for 60 days it is mentioned when they meet.
 
-What they are to each other is in the header when one is mentioned, and when they meet. Each brain has its own copy and only the other person's own answer changes it. The brain never suggests any of it and adds no feeling to a yes, a no or a breakup: the agent logs what it felt, like anything else. It needs `selfWake` with `together`. Agents whose identity field `Age` is under 18 can't ask or be asked for anything romantic; the check reads the words, so it is a safeguard, not a guarantee. Module `inner-ties.ts`.
+What they are to each other is in the header when one is mentioned, and when they meet. Each brain has its own copy and only the other person's own answer changes it. The brain never suggests any of it. What a yes, a no or a breakup does to them is under What they feel; with `feelings` off it adds nothing, and the agent logs what it felt like anything else. It needs `selfWake` with `together`. Agents whose identity field `Age` is under 18 can't ask or be asked for anything romantic; the check reads the words, so it is a safeguard, not a guarantee. Module `inner-ties.ts`.
 
 **Talking (v37).** Nobody files a friendship. When this agent and someone talk, the bond is made if there was none, the day counts, and the last thing each of them said is kept (`BondView.lastTalk`, the last three talks, 160 characters each). A quarter of an hour of quiet ends a talk.
 
@@ -271,6 +271,25 @@ A host reports an alert with `recordContact(agentId, cfg, { kind, from, chat, co
 The next `claimWake` then returns a wake of kind `contact`. One wake covers everything that waits. It skips the rest period, because a person answers a text when it comes, but not the stop switch, the breaker or the daily cap (`dailyMax`). Pass `{ busyChats }` with the group chats someone is answering right now, and the others in them wait their turn. What a limit held back is mentioned in the next wake. The owner's messages are never held back, not by the daily cap either; only the stop switch and the breaker are above them.
 
 If the turn fails or is cut off, the message still counts as unread and is tried again.
+
+## What they feel (with self-waking, off by default)
+
+Module `packages/core/src/inner-feelings.ts`, `innerLife.feelings` (`true` / `false`; unset it follows self-waking). No schema change, no model call. Built on the bonds above; it keeps no second list of people.
+
+The brain gives a sensation and what it is about. What to call it, and what to do with it, is the agent's own.
+
+- **Where it comes from.** Something real: how time together was (`bond`, or leaving a hangout), a yes, a no, a breakup, someone who has gone quiet, news of a partner close with another, or what the agent says it feels. Never at random.
+- **How deep it goes** is read from what the two have lived: days, good moments, how it usually was, what they are together, and how long ago. It is not stored and shown nowhere, so it is not a friendship score.
+- **Love** is never said first by the brain. Before that they notice it goes warm when the other is near. When they say it ("I love Wren", or `feel`), they know it from then on, and they can take it back.
+- **A spark** is a strong start with someone new. The same evening after months is warmth.
+- **Missing someone** needs a person who matters and a silence longer than usual between those two. It grows, can wake them ("You miss Wren"), ends in gladness when the other is back, and wears off after weeks. It never wakes them for someone who ended it or said no in the last 90 days.
+- **Hurt** is worse from someone close. Making up takes most of it away.
+- **Heartbreak** starts when they hear it, is heavy for days, and comes back in waves when the other is near or named, weaker each time, for about three months. The one who ended it is sad too, about half as much. Good company takes the edge off.
+- **Jealousy** is a pang when a partner, or someone they said they love, is seen close with another person they know. It is weaker when the two have been good lately. The line says that it is a feeling and that they don't know what it was.
+- **Everything else**: `brain_inner feel {what, who?, how?, valence?}` takes any word. Anger, envy, guilt, shame, fear, sadness, relief, gratitude, pride, awe, nostalgia, joy and hope have a sensation and a length of their own; an unknown word needs `valence`. Plain sentences at the end of a turn ("I'm in awe of that sky") count too, faintly and once a day. A word for something that already hurts names it: the sting becomes the anger it is.
+- **Fading and mood.** Feelings are ordinary moodlets (`feel:<kind>:<bond>`), so they move the mood, follow the traits, get used to and end.
+- **The owner is different.** An agent can be fond of its owner, love them and say so. It is never made to miss them, or be jealous or heartbroken over them (`selfWake.contact.ownerName`; set it, or the brain can't tell who that is). Nobody should have to come back to keep an agent from hurting.
+- **Privacy.** Whom it is about shows in private turns and in `status` only. The header, which group chats also have, says "Missing someone".
 
 ## What they come to like (with self-waking, off by default)
 
