@@ -337,7 +337,7 @@ export type {
 // inner life, self-waking (v32): wants that start a turn
 export {
   selfWakeConfig, selfWakeOn, claimWake, finishWake, readWakeReply, wakeLine, addWakeNote, changeWakeNote, cancelWakeNote, signalWake,
-  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, MAX_WAKE_NOTES, recordContact, contactOn, togetherOn, invite, answerInvite, askToBe, endBeing, answerToBe, leaveTogether, takeOut, sentOut, deliverIn, movesOf, keepMove, usedMove, dropMove, intentOf, keepIntent, habitsOf, practiseAct, practiseTool, sayVerb, readWhereabouts, see, keepSight, sightsOf, lookFor, inFront, sightBook,
+  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, hearMeanwhile, MAX_WAKE_NOTES, recordContact, contactOn, togetherOn, invite, answerInvite, askToBe, endBeing, answerToBe, leaveTogether, takeOut, sentOut, deliverIn, movesOf, keepMove, usedMove, dropMove, intentOf, keepIntent, habitsOf, practiseAct, practiseTool, sayVerb, readWhereabouts, see, keepSight, sightsOf, lookFor, inFront, sightBook,
 } from "./inner-wake.js";
 export { sameEvent, parseEvery } from "./inner-notes.js";
 export { saveLeftOff, ownWords, buildLeftOff, leftOffOn } from "./inner-leftoff.js";

@@ -30,6 +30,15 @@ describe("someone speaks to them", () => {
     finishWake(id, cfg(), w.id, { ok: false, error: "boom" }, T0);
     expect(claimWake(id, cfg(), T0 + 1000, at(moss("s1", "Hey."))).wake!.key).toBe("world-said:s1");
   });
+  it("said in the middle of a turn: they hear it there, once, and aren't woken for it", () => {
+    const id = some(), c = cfg(), w = claimWake(id, c, T0, at(moss("s1", "Hey."))).wake!, hear = (...s: SaidTo[]) => JSON.parse(dispatchWakeTool(id, c, { action: "hear", ...at(...s) }, T0 + 1000).text).heard;
+    expect(hear(moss("s1", "Hey."))).toBe("");
+    expect(hear(moss("s1", "Hey."), moss("s2", "You there?"), moss("s3", "I made tea."))).toBe('Moss says to you: "You there?"\nAnd: "I made tea."');
+    expect(hear(moss("s2", "You there?"))).toBe("");
+    finishWake(id, c, w.id, { ok: true, text: "Tea!", did: true }, T0 + 2000);
+    expect(claimWake(id, c, T0 + 3000, at(moss("s3", "I made tea."))).wake).toBeNull();
+    expect(listBonds(id, c, T0 + H)[0]).toMatchObject({ who: "Moss", lastTalk: { they: "I made tea." } });
+  });
   it("has its own limit, and uses up none of the day's", () => {
     const c = cfg({ talksPerHour: 3, dailyMax: 0 }), id = some(c), say = (n: number, t: number) => { const w = claimWake(id, c, t, at(moss(`s${n}`, "And then?"))).wake; if (w) finishWake(id, c, w.id, { ok: true, text: "Then this." }, t); return !!w; };
     expect([1, 2, 3, 4].map((n) => say(n, T0 + n * 1000))).toEqual([true, true, true, false]);

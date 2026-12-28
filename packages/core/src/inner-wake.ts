@@ -34,7 +34,7 @@ import { placeOf, posted, seenOn, seenPulls } from "./inner-seen.js";
 import { feltMoment, feltTies, pullsOf, type Moment } from "./inner-feelings.js";
 import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
 import { noticeTalk, noticeTalkDb } from "./inner-talk.js";
-import { HEARD_KEY, pickSaidTo, readSaidTo, unheard, type SaidTo } from "./inner-heard.js";
+import { HEARD_KEY, hearNow, pickSaidTo, readSaidTo, unheard, type SaidTo } from "./inner-heard.js";
 import { livedDb, tastesOn } from "./inner-tastes.js";
 import { movesDb, keepMoveDb, dropMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { inFrontDb, keepSightDb, lookForDb, seeDb, sightsDb, SIGHT_H, SIGHT_W, type Glimpse, type SeeOptions, type Sight, type SightInput, type View, type Found } from "./inner-sight.js";
@@ -461,6 +461,16 @@ export function answerInvite(agentId: string, cfg: Partial<BrainConfig>, a: { pl
   const off = meetGate(agentId, cfg);
   return off ? { ok: false, error: off } : answerDb(getDb(agentId), a.planId, a.yes, a.note, now);
 }
+/** Someone speaks to them while a turn of theirs is running: the words, once, and it counts as talking like any other. "" when there is nothing new. */
+export function hearMeanwhile(agentId: string, cfg: Partial<BrainConfig>, world: Whereabouts | undefined, now = Date.now()): string {
+  if (!selfWakeOn(cfg, agentId) || !world?.heard?.length) return "";
+  const db = getDb(agentId);
+  return db.transaction(() => {
+    const h = hearNow(db, world.heard);
+    for (const s of h?.said ?? []) if (s.from && s.fromId && sameSpeaker(db, world.senses?.town, s)) noticeTalkDb(db, cfg, { who: s.from, they: s.says, id: s.id }, now);
+    return h?.text ?? "";
+  }).immediate();
+}
 /** A small verb in plain words (inner-verbs.ts), done. null when it is none of these, and the words are for something else. */
 export function sayVerb(agentId: string, cfg: Partial<BrainConfig>, text: string, now = Date.now()): { ok: boolean; did?: string; why?: string } | null {
   const v = readVerb(text, now);
@@ -600,7 +610,7 @@ export function formatWakeStatus(s: WakeStatus | null, now = Date.now()): string
   return L;
 }
 
-/** The host's side as one call returning JSON: claim | finish | contact | signal | left_off | basics | know | together_out | together_sent | together_in | moves | move_keep | move_used | intent | intent_keep | habits | practise | tool_used | say | stop | start | status. Used by the brain service (`brain_wake`). */
+/** The host's side as one call returning JSON: claim | finish | contact | signal | left_off | basics | know | together_out | together_sent | together_in | moves | move_keep | move_used | intent | intent_keep | habits | practise | tool_used | say | hear | stop | start | status. Used by the brain service (`brain_wake`). */
 export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, args: Record<string, unknown>, now = Date.now()): { text: string; isError?: boolean } {
   const ok = (v: unknown) => ({ text: JSON.stringify(v) });
   const err = (text: string) => ({ text, isError: true });
@@ -645,11 +655,12 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "habits": return ok({ habits: habitsOf(agentId, cfg) });
     case "practise": { const p = (args["practice"] ?? {}) as Record<string, unknown>; return ok({ ok: practiseAct(agentId, cfg, { id: typeof p["id"] === "string" ? p["id"].slice(0, 310) : "", ok: p["ok"] === true, ...(typeof p["what"] === "string" ? { what: p["what"] } : {}) }, now) }); }
     case "say": return ok({ said: sayVerb(agentId, cfg, s("text"), now) });
+    case "hear": return ok({ heard: hearMeanwhile(agentId, cfg, readWhereabouts(args["world"]), now) });
     case "tool_used": return ok({ ok: practiseTool(agentId, cfg, s("name"), now) });
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, talk, felt, posted, signal, left_off, basics, know, together_out, together_sent, together_in, moves, move_keep, move_drop, move_used, intent, intent_keep, habits, practise, tool_used, say, see, sight_keep, sights, look_for, stop, start or status");
+    default: return err("action must be claim, finish, contact, talk, felt, posted, signal, left_off, basics, know, together_out, together_sent, together_in, moves, move_keep, move_drop, move_used, intent, intent_keep, habits, practise, tool_used, say, hear, see, sight_keep, sights, look_for, stop, start or status");
   }
 }
 

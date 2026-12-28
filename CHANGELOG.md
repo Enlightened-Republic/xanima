@@ -7,6 +7,7 @@ All notable changes to the Sharpwave TypeScript MCP server.
 ### Being spoken to face to face (no schema change)
 
 - `heard` in what a world says about an agent (`where`): words said to them in person wake them at once, with the words, and each `id` once. A failed turn leaves them to be heard again.
+- Said while a turn of theirs is already running, they hear it there: `brain_wake hear` (`hearMeanwhile`) returns the new words once, and they are not woken for them again.
 - `innerLife.selfWake.talksPerHour` (default 40) is their limit. They don't count toward `dailyMax`.
 - Module `inner-heard.ts`, see docs/INNER-LIFE.md. Tests: `packages/core/test/inner-heard.test.ts`.
 
