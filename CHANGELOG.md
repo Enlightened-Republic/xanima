@@ -72,6 +72,41 @@ Part of the inner life, so off with it. The brain remembers and carries messages
 - Additive schema bump v37 (four columns, four tables). Modules `inner-continuity.ts`, `inner-ties.ts` and `inner-talk.ts`.
 - Tests: `packages/core/test/inner-bonds.test.ts`.
 
+### Moves made up in plain words (no schema change)
+
+- "make up a dance called rain dance: arms up, then spin, then all of it again": `readMoveWords` and `moveSteps` turn it into the same checked move as before. Module `inner-move-words.ts`. `dropMove` (`brain_wake {action: "move_drop"}`) forgets one.
+- `BodyPart.free`: a part that takes any words, kept exactly as written, such as "crouch low and sway" for the whole body. The host decides what it makes of them.
+- One step of an intent can be 1200 characters (was 300), long enough for what an agent writes in it.
+- Tests: `packages/core/test/inner-move-words.test.ts`.
+
+### Small verbs in plain words (no schema change)
+
+Part of a body in a world, so off by default. Agents asked for these: one plain phrase, with no id to look up and no date to work out.
+
+- "remind me in two hours to check the bread", "remind me when Wren's awake to ask about lunch", "invite Wren and Tripp to a film at 7", "say yes to Wren". `readVerb` says what it is, `sayVerb` (`brain_wake {action: "say"}`) does it, and null means the words are for the world. Module `inner-verbs.ts`.
+- `world.tokenFile`: a key of its own for each agent, for a host that asks a world.
+- Tests: `packages/core/test/inner-verbs.test.ts`.
+
+### Habits that grow from what an agent does (no schema change)
+
+Part of a body in a world, so off by default.
+
+- Each act that worked leaves a trace, and so does what followed it. Done on about three occasions, a row of acts holds together: `asUsual` gives the steps for "go to the bench as usual". `comesToMind` gives the rows that can start here and what the agent did before with the things it sees. Nothing is written beforehand, and a thing never seen brings nothing to mind.
+- Posting, building, selling, throwing away and the like never become part of a row: those are decided each time.
+- What stops working fades, and so does what isn't done any more. The more often something was done, the longer it stays.
+- `toolsInHand`: the tools an agent keeps using, for a host that wants to keep those in view.
+- `habitsOf` / `practiseAct` / `practiseTool`, and `brain_wake {action: "habits" | "practise" | "tool_used"}`. Module `inner-habits.ts`, one row in `meta_kv`.
+- Tests: `packages/core/test/inner-habits.test.ts`.
+
+### Decide once, and it happens (no schema change)
+
+Part of a body in a world, so off by default.
+
+- An agent can set out to do up to five things in a row in one answer. `intentOf` / `keepIntent` (`brain_wake {action: "intent" | "intent_keep"}`) remember how far it got. Module `inner-intent.ts`, one row in `meta_kv`.
+- **Changed:** `world.finished` no longer wakes an agent when things went as it thought. It is woken when something went differently (`finished.ok: false`, or a plan that ended with `ok: false`), when it asked to hear at the end, or when it is out with someone.
+- A turn like that which failed is made up for, with a minute between two.
+- Tests: `packages/core/test/inner-world.test.ts`.
+
 ### A body in a world: going there, finishing what was cut off, and moves they make up (schema v36)
 
 Part of self-waking, so off by default, and only for a host that has a world to connect.

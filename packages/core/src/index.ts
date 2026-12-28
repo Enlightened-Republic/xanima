@@ -337,7 +337,7 @@ export type {
 // inner life, self-waking (v32): wants that start a turn
 export {
   selfWakeConfig, selfWakeOn, claimWake, finishWake, readWakeReply, wakeLine, addWakeNote, changeWakeNote, cancelWakeNote, signalWake,
-  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, MAX_WAKE_NOTES, recordContact, contactOn, togetherOn, invite, answerInvite, askToBe, endBeing, answerToBe, leaveTogether, takeOut, sentOut, deliverIn, movesOf, keepMove, usedMove, readWhereabouts, see, keepSight, sightsOf, lookFor, inFront, sightBook,
+  pauseWakes, resumeWakes, wakeStatus, formatWakeStatus, dispatchWakeTool, MAX_WAKE_NOTES, recordContact, contactOn, togetherOn, invite, answerInvite, askToBe, endBeing, answerToBe, leaveTogether, takeOut, sentOut, deliverIn, movesOf, keepMove, usedMove, dropMove, intentOf, keepIntent, habitsOf, practiseAct, practiseTool, sayVerb, readWhereabouts, see, keepSight, sightsOf, lookFor, inFront, sightBook,
 } from "./inner-wake.js";
 export { sameEvent, parseEvery } from "./inner-notes.js";
 export { saveLeftOff, ownWords, buildLeftOff, leftOffOn } from "./inner-leftoff.js";
@@ -357,6 +357,14 @@ export { checkMove, describeBody, fitMove, notDrawn, moveKey, MAX_MOVES } from "
 export type { Body, BodyPart, Move, MoveStep, MoveInput, MoveCheck } from "./inner-moves.js";
 export { SIGHT_W, SIGHT_H, MAX_VIEWS } from "./inner-sight.js";
 export type { View, Glimpse, Sight, SightInput, SightWhy, SeeOptions, SeenThing, Found } from "./inner-sight.js";
+export { describeIntent, intentStep, readIntent, MAX_INTENT_STEPS, MAX_ACT } from "./inner-intent.js";
+export type { Intent } from "./inner-intent.js";
+export { asUsual, comesToMind, describeHabits, readHabits, noHabits, practise, usedTool, toolsInHand, habitKey, HABIT } from "./inner-habits.js";
+export type { Habits, Practice } from "./inner-habits.js";
+export { readMoveWords, moveSteps } from "./inner-move-words.js";
+export type { MoveWords } from "./inner-move-words.js";
+export { readVerb } from "./inner-verbs.js";
+export type { Verb } from "./inner-verbs.js";
 export type { WorldConfig, Whereabouts, SelfWakeConfig, ClaimOptions, WakeOrder, WakeClaim, WakeSkip, WakeKind, WakeOutcome, FinishInput, FinishResult, WakeStatus, WakeNoteInput, InviteInput, MeetIn, MeetOut, MeetResult, OpenPlan } from "./inner-wake.js";
 export type { Need, InnerEventKind, InnerLifeConfig, NeedState, Moodlet, Want, InnerSnapshot, InnerEventInput, WantInput, MoodRung, TraitResolution } from "./inner-life.js";
 export { buildStatusFooter } from "./context-assembly.js";

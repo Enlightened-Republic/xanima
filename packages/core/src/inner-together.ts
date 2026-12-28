@@ -114,6 +114,14 @@ export function answerDb(db: Database.Database, idOrPrefix: string, yes: boolean
   }).immediate();
 }
 
+/** The invitation "say yes to Wren" is about: from them, or about that, and still waiting for an answer. With more than one from them, the latest. */
+export function askedDb(db: Database.Database, about: string): string | null {
+  const q = plain(about), all = open(db).filter((m) => !m.host && m.mine === "asked");
+  if (["it", "that", "them", "this", "the invite", "the invitation"].includes(q)) return all.length === 1 ? all[0]!.id : null;
+  const by = q ? all.filter((m) => { const h = peopleOf(m)[0]; return [h?.name, h?.id].some((n) => n && plain(n) === q); }) : [], hit = by.length ? by : q ? all.filter((m) => plain(m.what) === q) : [];
+  return hit.length ? hit.sort((a, b) => b.touched_at - a.touched_at)[0]!.id : null;
+}
+
 /** How it was, for the one who leaves: a few words, and -1 (awful) to 1 (wonderful). */
 export interface HowItWas { how?: string; felt?: number }
 /** Call off a plan, or go home. In the middle of a turn there, what they say last goes along as their goodbye. */
