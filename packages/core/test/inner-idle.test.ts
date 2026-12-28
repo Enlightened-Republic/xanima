@@ -34,4 +34,13 @@ describe("nothing going on", () => {
   it("not without a body, not on the way, not when it is off, and it counts toward the day", () => {
     for (const [c, w] of [[cfg(), null], [cfg(), { ...world, moving: true }], [cfg({ idleMinutes: 0 }), world], [cfg({ dailyMax: 0 }), world]] as const) { const id = content(c); expect(first(id, c, NOON + H, NOON + 6 * H, w)).toBeNull(); closeDb(id); }
   });
+  it("a day full of things to do lasts until the evening", () => {
+    const id = content(), day = NOON + 12 * H, at: number[] = [];
+    for (let t = day + 7 * H; t < day + 23 * H; t += H / 12) { // every five minutes something is over
+      const w = claimWake(id, cfg({ dailyMax: 16 }), t, { world: { ...world, finished: { id: `a${at.length}`, ok: false, what: "The kite came down." } } as never }).wake;
+      if (w) { at.push((t - day) / H); finishWake(id, cfg(), w.id, { ok: true, text: "DO: fly a kite" }, t); }
+    }
+    expect(at.length).toBe(16); expect(at.filter((h) => h < 12).length).toBeLessThan(9); expect(at.filter((h) => h >= 17).length).toBeGreaterThan(3);
+    expect(Math.max(...at.slice(1).map((h, i) => h - at[i]!))).toBeLessThan(2); closeDb(id);
+  });
 });

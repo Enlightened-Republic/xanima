@@ -201,6 +201,8 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     }
     if (db.prepare("SELECT 1 FROM inner_wakes WHERE status = 'started'").get()) return no("already_awake");
     const unlimited = isUnlimited(c, agentId), capped = !unlimited && (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${UNCOUNTED}) AND at > ?`).get(now - DAY) as { n: number }).n >= c.dailyMax;
+    // With a body in a world, going on to the next thing is spread over the day. Otherwise it is used up by the afternoon, and they stand there until morning.
+    const ahead = capped || (!!opts.world && !unlimited && usedToday(db, now) >= c.dailyMax * shareBy(now));
     const limits = contactOn(cfg, agentId) ? contactConfig(cfg) : null, busy = opts.busyChats ?? [];
     // Unlimited agents talk as long as they like. Only the visitor limit stays, since strangers cause those wakes.
     const contact = limits && unlimited ? { ...limits, chatTextsPerHour: 0 } : limits;
@@ -230,11 +232,11 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     if (call) return { wake: record(db, call, now, opts.host) };
     const meet = together && pickTogether(db, agentId, cfg, together);
     if (meet) { const wake = record(db, meet.pick, now, opts.host); meet.after(wake.id); return { wake }; }
-    const over = capped || world?.moving ? null : cameToItsEnd(db, world, together ? outNow(db) : null, now);
+    const over = ahead || world?.moving ? null : cameToItsEnd(db, world, together ? outNow(db) : null, now);
     if (over) return { wake: record(db, over, now, opts.host) };
     // Something caught their eye. Surprise does not wait for the rest period, but it can't fill a day either.
     const saw = world?.saw;
-    if (saw && !capped && !db.prepare("SELECT 1 FROM inner_wakes WHERE key = ?").get(`world-saw:${saw.id}`) && (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE key LIKE 'world-saw:%' AND at > ?").get(now - (unlimited ? HOUR : DAY)) as { n: number }).n < SAW_WAKES) {
+    if (saw && !ahead && !db.prepare("SELECT 1 FROM inner_wakes WHERE key = ?").get(`world-saw:${saw.id}`) && (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE key LIKE 'world-saw:%' AND at > ?").get(now - (unlimited ? HOUR : DAY)) as { n: number }).n < SAW_WAKES) {
       const session = together ? outNow(db) : null;
       return { wake: record(db, { kind: "world", key: `world-saw:${saw.id}`, reason: `saw: ${oneLine(saw.what, 200)}`, urge: 1, line: 0, prompt: `Something caught your eye: ${oneLine(saw.what, 300)} ${saw.picture ? "You are looking at it now. " : ""}Take it in. You can go closer, look around, tell someone, or carry on. If you let it pass, say so.`, chats: [], ...(saw.picture ? { picture: saw.picture } : {}), ...(session ? { session: sessionOf(session) } : {}) }, now, opts.host) };
     }
@@ -250,7 +252,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     if (!s) return no("off");
     const pick = strongest(db, agentId, cfg, c, s, last?.at ?? 0, now);
     if (pick) return start(pick);
-    const next = c.idleMinutes && world && !world.moving ? whatNow(db, agentId, world, c.idleMinutes, Math.max(talk ?? 0, last?.ended_at ?? last?.at ?? 0) || (db.prepare("SELECT created_at AS at FROM inner_state").get() as { at: number }).at, now) : null;
+    const next = c.idleMinutes && world && !world.moving && !ahead ? whatNow(db, agentId, world, c.idleMinutes, Math.max(talk ?? 0, last?.ended_at ?? last?.at ?? 0) || (db.prepare("SELECT created_at AS at FROM inner_state").get() as { at: number }).at, now) : null;
     return next ? start(next) : no("nothing_strong_enough");
   }).immediate();
   const out = c.together ? outCount(db) : 0;
@@ -260,6 +262,13 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
 type Pick = Omit<WakeOrder, "id" | "chats">;
 /** Wakes with a limit of their own: they use up none of the day's. */
 const UNCOUNTED = `${CARRIES_ON} OR key LIKE '${HEARD_KEY}%'`;
+/** How much of `dailyMax` may be used by now: a quarter when they get up, all of it an hour before the day ends. */
+const shareBy = (now: number): number => { const d = new Date(now); return 0.25 + 0.75 * Math.min(1, Math.max(0, (d.getHours() + d.getMinutes() / 60 - UP_FROM) / (UP_TO - 1 - UP_FROM))); };
+/** Their day begins at four in the morning. */
+function usedToday(db: Database.Database, now: number): number {
+  const d = new Date(now); if (d.getHours() < 4) d.setDate(d.getDate() - 1);
+  return (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${UNCOUNTED}) AND at >= ?`).get(d.setHours(4, 0, 0, 0)) as { n: number }).n;
+}
 const hostKey = (h: { id: string; run: string }) => `${h.id}/${h.run}`;
 const likeText = (s: string) => s.replace(/[!%_]/g, "!$&");
 function record(db: Database.Database, w: Omit<WakeOrder, "id">, now: number, host?: ClaimOptions["host"]): WakeOrder {

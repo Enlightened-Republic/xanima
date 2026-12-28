@@ -7,6 +7,7 @@ All notable changes to the Sharpwave TypeScript MCP server.
 ### The next thing (no schema change)
 
 - With a body in a world, somebody who wants for nothing thinks of the next thing after about `innerLife.selfWake.idleMinutes` (default 90, 0 is never) of nothing going on, between 7 and 23 o'clock. Before this, a content agent stood in one place for six hours. Letting it pass doubles the wait. It counts toward `dailyMax`. Somebody brand new counts from the hour their inner life began.
+- With a body in a world, carrying on and thinking of the next thing are spread over the day: a quarter of `dailyMax` when they get up, all of it by 22 o'clock. Before this, a lively day was used up by five in the afternoon, and they stood there until morning. Being spoken to, their own notes, needs and plans don't wait for it.
 - Tests: `packages/core/test/inner-idle.test.ts`.
 
 ### What they do does something to them (no schema change)
