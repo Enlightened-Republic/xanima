@@ -30,7 +30,7 @@ import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type HowItWas, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
-import { feltTies, pullsOf } from "./inner-feelings.js";
+import { feltMoment, feltTies, pullsOf, type Moment } from "./inner-feelings.js";
 import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
 import { noticeTalk } from "./inner-talk.js";
 import { livedDb, tastesOn } from "./inner-tastes.js";
@@ -287,7 +287,7 @@ function strongest(db: Database.Database, agentId: string, cfg: Partial<BrainCon
   // Missing someone gets people up. The line is that of the need for the people they care about.
   for (const p of pullsOf(db, now)) {
     const line = wakeLine(agentId, p.key, mods.wants.has("relatedness"), rest, lastWakeAt);
-    if (p.urge >= line && !quiet(p.key)) found.push({ kind: "need", key: p.key, reason: `missing ${p.who}`, urge: p.urge, line, prompt: `${p.prompt} ${CLOSE}` });
+    if (p.urge >= line && !quiet(p.key)) found.push({ kind: "need", key: p.key, reason: p.key.startsWith("mind:") ? `${p.who} on their mind` : `missing ${p.who}`, urge: p.urge, line, prompt: `${p.prompt} ${CLOSE}` });
   }
   const top = found.sort((a, b) => b.urge / b.line - a.urge / a.line)[0];
   return top ? { ...top, prompt: top.prompt ?? wakePrompt(db, s, top, now) } : null;
@@ -536,6 +536,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "claim": return ok(claimWake(agentId, cfg, now, { busyChats: Array.isArray(args["busy_chats"]) ? args["busy_chats"].map(String) : [], ...whereabouts(args["world"]), ...hostOf(args["host"]) }));
     case "contact": return ok({ recorded: recordContact(agentId, cfg, { kind: s("kind"), from: s("from"), chat: s("chat"), count: args["count"], ...(args["messages"] === undefined ? {} : { messages: args["messages"] }) } as ContactAlert, now) });
     case "talk": return ok({ noticed: noticeTalk(agentId, cfg, { who: s("who"), ...(s("they") ? { they: s("they") } : {}), ...(s("me") ? { me: s("me") } : {}), ...(s("id") ? { id: s("id") } : {}) }, now) });
+    case "felt": return ok({ felt: feltMoment(agentId, cfg, { who: s("who"), what: s("kind") as Moment, ...(s("id") ? { id: s("id") } : {}) }, now) });
     case "finish": {
       if (typeof args["ok"] !== "boolean") return err("ok (true or false) is required");
       const r = finishWake(agentId, cfg, s("wake_id"), { ok: args["ok"], text: s("text"), ...(s("error") ? { error: s("error") } : {}), interrupted: args["interrupted"] === true, did: args["did"] === true, unfinished: args["unfinished"] === true }, now);
@@ -567,7 +568,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, talk, signal, left_off, basics, know, together_out, together_sent, together_in, moves, move_keep, move_used, see, sight_keep, sights, look_for, stop, start or status");
+    default: return err("action must be claim, finish, contact, talk, felt, signal, left_off, basics, know, together_out, together_sent, together_in, moves, move_keep, move_used, see, sight_keep, sights, look_for, stop, start or status");
   }
 }
 

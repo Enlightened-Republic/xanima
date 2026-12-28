@@ -10,6 +10,7 @@ On with self-waking; `innerLife.feelings` (`true` / `false`) sets it by itself. 
 
 - Feelings come from what happened between two people and go as deep as what they have lived. The brain gives the sensation; the agent names it. It never says "love" before they do.
 - Missing someone grows with a silence that is longer than usual for those two, and can wake them. Heartbreak comes in waves that get weaker. Good company helps, making up helps more.
+- How it starts: someone who keeps coming to mind, being asked out, nerves before a date, a no, being stood up, a date that falls flat, slowly getting easier with each other. From plans and ties by themselves; `feltMoment` / `brain_wake felt` for anything else a host knows for sure.
 - `brain_inner feel` for any feeling, in their own word. Plain sentences such as "I miss Wren" count too.
 - Never aimed at the owner as missing, jealousy or heartbreak. Names show in private turns only.
 - Tests: `packages/core/test/inner-feelings.test.ts`.

@@ -3,14 +3,14 @@ import { randomUUID } from "node:crypto";
 import { getDb } from "../src/db.js";
 import { innerEvent, innerSnapshot, innerTick, innerTurnHeader } from "../src/inner-life.js";
 import { bondUpdate, listBonds } from "../src/inner-continuity.js";
-import { answerToBe, askToBe, claimWake, deliverIn, endBeing, finishWake } from "../src/inner-wake.js";
+import { dispatchWakeTool, invite, leaveTogether, answerToBe, askToBe, claimWake, deliverIn, endBeing, finishWake } from "../src/inner-wake.js";
 import { saveLeftOff } from "../src/inner-leftoff.js";
 import { buildEveryday, type Senses } from "../src/inner-everyday.js";
 import { dispatchContinuityTool } from "../src/continuity-tools.js";
 import { resetBrain } from "../src/reset.js";
-import { depth, feel, feelingsIn, feelingsOf, feelingsOn, noticeFeelings, pullsOf } from "../src/inner-feelings.js";
+import { depth, feel, feltMoment, feelingsIn, feelingsOf, feelingsOn, noticeFeelings, pullsOf } from "../src/inner-feelings.js";
 
-const H = 3600_000, D = 24 * H, T0 = new Date(2026, 10, 2, 10, 0, 0).getTime();
+const H = 3600_000, D = 24 * H, MIN5 = 5 * 60_000, T0 = new Date(2026, 10, 2, 10, 0, 0).getTime();
 type Cfg = Parameters<typeof feel>[1];
 const on = (inner: object = {}): Cfg => ({ innerLife: { traits: [], selfWake: { enabled: true, contact: { enabled: true, ownerName: "Hailey" } }, ...inner } }) as Cfg;
 const start = (cfg: Cfg = on()) => { const id = `feel-${randomUUID().slice(0, 8)}`; innerTick(id, cfg, T0); return id; };
@@ -290,5 +290,114 @@ describe("a life with it", () => {
     }
     expect(new Set(out.map((o) => o.split(" ")[0])).size).toBeGreaterThan(1);
     for (const [i, n] of low.entries()) expect(n - plain[i]!).toBeLessThan(15);
+  });
+});
+
+describe("how it starts", () => {
+  const met = (id: string, who = "Wren", valence = 0.9, at = T0 + H) => bondUpdate(id, on(), { who, what: "talked until it got light", valence }, at);
+  const say = (id: string, from: string, body: object, at: number) => deliverIn(id, on(), { id: randomUUID(), from: from.toLowerCase(), fromName: from, to: "Me", body } as never, at);
+  /** Every wake that is waiting, answered with the same words. */
+  const wakes = (id: string, now: number, text = "Hm.") => { const out: string[] = []; for (let i = 0; i < 6; i++) { const w = claimWake(id, on(), now + i * 1000).wake; if (!w) break; out.push(w.prompt); finishWake(id, on(), w.id, { ok: true, text }, now + i * 1000 + 500); } return out.join("\n"); };
+
+  it("someone keeps coming to mind after a strong start, and it passes by itself", () => {
+    const id = start(); met(id);
+    const c = has(id, "crush", T0 + 2 * D)!;
+    expect(c.about).toContain("Wren");
+    expect(turn(id, T0 + 2 * D)).toContain("keeps coming to your mind");
+    expect(turn(id, T0 + 2 * D)).not.toMatch(/crush|love/i);
+    expect(has(id, "crush", T0 + 40 * D)).toBeUndefined();
+  });
+
+  it("an ordinary evening does none of that, and the owner never does", () => {
+    const id = start(); met(id, "Sol", 0.4); met(id, "Hailey", 1);
+    innerTick(id, on(), T0 + 2 * D);
+    expect(feelingsOf(id, T0 + 2 * D).filter((f) => f.feeling === "crush")).toEqual([]);
+  });
+
+  it("it is a crush once they call it that", () => {
+    expect(feelingsIn("I think I have a crush on Wren.", ["Wren"])).toEqual([{ what: "crush", who: "Wren" }]);
+    expect(feelingsIn("I'm really falling for Wren", ["Wren"])).toEqual([{ what: "crush", who: "Wren" }]);
+    for (const no of ["I fancy Wren's cooking", "I don't have a crush on Wren", "Sol has a crush on Wren", "I like Wren"]) expect(feelingsIn(no, ["Wren"]), no).toEqual([]);
+    const id = start(); met(id, "Wren", 0.3);
+    noticeFeelings(id, on(), "I have a crush on Wren.", "Hailey", T0 + 2 * H);
+    expect(turn(id, T0 + 3 * H, { text: "Have you seen Wren?" })).toContain("You have a crush on Wren.");
+  });
+
+  it("nerves before a date grow as it comes closer, and are small with someone they know well", () => {
+    const nerves = (n: number) => {
+      const id = start(), t = n ? days(id, "Wren", n) : (met(id), T0 + H), at = t + 20 * H;
+      const p = invite(id, on(), { who: ["Wren"], what: "A date at the pier", at }, t + H);
+      say(id, "Wren", { kind: "answer", meetup: p.id, yes: true }, t + H);
+      expect(has(id, "nerves", at - 14 * H)).toBeUndefined();
+      return [has(id, "nerves", at - 9 * H)?.strength ?? 0, has(id, "nerves", at - H)?.strength ?? 0, has(id, "nerves", at - H)?.about ?? ""] as const;
+    };
+    const first = nerves(0), old = nerves(40);
+    expect(first[1]).toBeGreaterThan(first[0]); expect(first[2]).toContain("you're seeing Wren");
+    expect(first[1]).toBeGreaterThan(old[1] * 1.5);
+  });
+
+  it("being asked out is flustering, and being asked to help carry boxes isn't", () => {
+    const ask = (what: string) => { const id = start(); say(id, "Wren", { kind: "ask", meetup: randomUUID(), what, place: "", at: T0 + 30 * H, people: ["Me"] }, T0 + H); expect(wakes(id, T0 + H)).toContain(what); return has(id, "flustered", T0 + H + MIN5); };
+    expect(ask("Go on a date with me")!.about).toContain("Wren");
+    expect(ask("Carry boxes")).toBeUndefined();
+  });
+
+  it("a no stings when they hear it, more with more hope, and doesn't send them after that person", () => {
+    const no = (hope: boolean) => {
+      const id = start(); if (hope) met(id); else met(id, "Wren", 0.2);
+      const p = invite(id, on(), { who: ["Wren"], what: "A date at the pier", at: T0 + 30 * H }, T0 + 2 * H);
+      say(id, "Wren", { kind: "answer", meetup: p.id, yes: false }, T0 + 3 * H);
+      wakes(id, T0 + 3 * H);
+      const h = has(id, "hurt", T0 + 3 * H + MIN5)!; expect(h.about).toContain("Wren said no");
+      innerTick(id, on(), T0 + 3 * D); expect(pullsOf(getDb(id), T0 + 3 * D)).toEqual([]);
+      return h.strength;
+    };
+    expect(no(true)).toBeGreaterThan(no(false));
+  });
+
+  it("a date can fall flat, and a good one feeds it", () => {
+    const date = (felt: number) => {
+      const id = start(); met(id);
+      const at = T0 + 10 * H, p = invite(id, on(), { who: ["Wren"], what: "A date at the pier", at }, T0 + 2 * H);
+      say(id, "Wren", { kind: "answer", meetup: p.id, yes: true }, T0 + 2 * H); wakes(id, T0 + 2 * H);
+      say(id, "Wren", { kind: "here", meetup: p.id }, at);
+      wakes(id, at + 1000, "Hi. You came.");
+      leaveTogether(id, on(), p.id!, undefined, at + H, { how: "it was what it was", felt });
+      return { flat: has(id, "letdown", at + H + MIN5), mind: has(id, "crush", at + 2 * D)?.strength ?? 0 };
+    };
+    const good = date(0.9), dull = date(0.05);
+    expect(dull.flat!.about).toContain("fell flat"); expect(good.flat).toBeUndefined();
+    expect(good.mind).toBeGreaterThan(dull.mind);
+  });
+
+  it("nobody came", () => {
+    const id = start(); met(id);
+    const at = T0 + 10 * H, p = invite(id, on(), { who: ["Wren"], what: "A date at the pier", at }, T0 + 2 * H);
+    say(id, "Wren", { kind: "answer", meetup: p.id, yes: true }, T0 + 2 * H); wakes(id, T0 + 2 * H);
+    wakes(id, at, "I'm here."); claimWake(id, on(), at + 40 * 60_000);
+    expect(has(id, "hurt", at + 41 * 60_000)!.about).toContain("Wren never came");
+  });
+
+  it("a host can say what happened elsewhere, once, and only what is on the list", () => {
+    const id = start(), tell = (kind: string, n: string) => JSON.parse(dispatchWakeTool(id, on(), { action: "felt", who: "Wren", kind, id: n }, T0 + H).text).felt;
+    expect(tell("liked_back", "m1")).toBe(true); expect(tell("liked_back", "m1")).toBe(false); expect(tell("married", "m2")).toBe(false);
+    expect(has(id, "spark", T0 + 2 * H)!.about).toBe("you and Wren like each other");
+    expect(feltMoment(id, on({ feelings: false }), { who: "Wren", what: "asked_out" }, T0 + 2 * H)).toBe(false);
+  });
+
+  it("not for someone under 18", () => {
+    const id = start();
+    getDb(id).prepare("UPDATE self_model SET identity = ? WHERE id = 'singleton'").run("- **Name:** Pip\n- **Age:** 12");
+    met(id);
+    expect(feltMoment(id, on(), { who: "Wren", what: "liked_back" }, T0 + 2 * H)).toBe(false);
+    expect(feel(id, on(), { what: "smitten", who: "Wren" }, T0 + 2 * H).ok).toBe(false);
+    expect(has(id, "crush", T0 + 2 * D)).toBeUndefined();
+  });
+
+  it("slowly it gets easier with someone, without a spark at the start", () => {
+    const id = start(), t = days(id, "Wren", 9, { valence: 0.45 }), near = (now: number) => turn(id, now, { senses: { near: [{ name: "Wren" }] } });
+    expect(near(t + H)).toMatch(/easy with Wren|goes warm in you when Wren/);
+    const fresh = start(); met(fresh, "Wren", 0.4);
+    expect(turn(fresh, T0 + 2 * H, { senses: { near: [{ name: "Wren" }] } })).not.toMatch(/easy with Wren|goes warm/);
   });
 });
