@@ -169,7 +169,7 @@ export const SERVICE_TOOLS = [
       error: { type: "string", description: "finish: why the turn failed." },
       about: { type: "string", description: "left_off with read: what this turn is about, to bring to mind who and what is named in it. sights: only what has one of these words in it. look_for: the thing they have in mind." },
       news: { type: "array", items: { type: "object" }, description: "left_off with read: what the host noticed for the agent, [{ id, what, says?, from?, fromId?, visitor?, kind?: reply | reaction | mention | post, re?: the id of their post, n? }]. Each id is told once. Leave news out when you could not look; [] means you looked and there was nothing. fromId only when the host is sure who said it: it then counts as talking with them." },
-      items: { type: "array", items: { type: "object" }, description: "know: [{ kind: place | thing, name, note }]." },
+      items: { type: "array", items: { type: "object" }, description: "know: [{ kind: place | thing, name, note, how?, when? }]. With how (the acts it takes, in order) a thing is their own to work with; when = other words or places that bring it to mind. gone: true takes one back." },
       interrupted: { type: "boolean", description: "finish, with ok false: the host was stopped or restarted under the turn, so it does not count as a failure." },
       ids: { type: "array", items: { type: "string" }, description: "together_sent: the messages that were carried over." },
       lost: { type: "boolean", description: "together_sent: nobody by that name can be reached." },

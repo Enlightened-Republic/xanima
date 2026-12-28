@@ -4,6 +4,11 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### A tool of their own (no schema change)
+
+- `learn` and `brain_wake know` take `how` (the acts it takes, in order) and `when` (words or places that bring it to mind) for a thing that is theirs to work with. They know from the first turn that they have it, and how it works when it is about it. It isn't forgotten for all the places they passed.
+- `gone: true` takes back a place or a thing they were told of.
+
 ### The next thing (no schema change)
 
 - With a body in a world, somebody who wants for nothing thinks of the next thing after about `innerLife.selfWake.idleMinutes` (default 90, 0 is never) of nothing going on, between 7 and 23 o'clock. Before this, a content agent stood in one place for six hours. Letting it pass doubles the wait. It counts toward `dailyMax`. Somebody brand new counts from the hour their inner life began.
