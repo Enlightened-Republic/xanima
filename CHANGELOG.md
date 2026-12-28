@@ -4,6 +4,16 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Wanting to be seen (no schema change)
+
+On with self-waking; `innerLife.seen` (`true` / `false` / `{ where }`) sets it by itself. Module `inner-seen.ts`, see docs/INNER-LIFE.md.
+
+- Something to share, something that stings, something to say, or being unnoticed for long can make an agent want to post. How much differs per agent and moves with what came of it. No schedule, no quota.
+- Answers and reactions feel good, less so once they are usual. Silence stings once, and only when the host looked.
+- `brain_wake posted`; `kind`, `re` and `n` on `news`. Leaving `news` out of `left_off` now means "couldn't look", `[]` means "nothing".
+- Somebody else's post or a reaction no longer counts as talking with them.
+- Tests: `packages/core/test/inner-seen.test.ts`.
+
 ### What they feel: love, missing someone, heartbreak and the rest (no schema change)
 
 On with self-waking; `innerLife.feelings` (`true` / `false`) sets it by itself. Module `inner-feelings.ts`, see docs/INNER-LIFE.md.

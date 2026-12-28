@@ -30,6 +30,7 @@ import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
 import { NOTE_WAKES_PER_HOUR, addNoteDb, cancelNoteDb, changeNoteDb, giveBackNote, noteLine, openNotes, signalNotesDb, takeDueNote, type NoteResult, type WakeNoteInput } from "./inner-notes.js";
 import { answerDb, CARRIES_ON, MAX_TURNS_UNLIMITED, deliverDb, finishTogether, inviteDb, leaveDb, openPlans, outCount, outDb, outNow, pickTogether, sentDb, sessionOf, withCompany, type HowItWas, type InviteInput, type MeetIn, type MeetOut, type MeetResult, type OpenPlan } from "./inner-together.js";
+import { placeOf, posted, seenOn, seenPulls } from "./inner-seen.js";
 import { feltMoment, feltTies, pullsOf, type Moment } from "./inner-feelings.js";
 import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
 import { noticeTalk } from "./inner-talk.js";
@@ -289,8 +290,13 @@ function strongest(db: Database.Database, agentId: string, cfg: Partial<BrainCon
     const line = wakeLine(agentId, p.key, mods.wants.has("relatedness"), rest, lastWakeAt);
     if (p.urge >= line && !quiet(p.key)) found.push({ kind: "need", key: p.key, reason: p.key.startsWith("mind:") ? `${p.who} on their mind` : `missing ${p.who}`, urge: p.urge, line, prompt: `${p.prompt} ${CLOSE}` });
   }
+  // Wanting to be seen: something to share, something that stings, something to say, or too long unnoticed.
+  for (const p of seenPulls(db, cfg, agentId, now)) {
+    const line = wakeLine(agentId, p.key, false, rest, lastWakeAt);
+    if (p.urge >= line && !quiet(p.key)) found.push({ kind: "need", key: p.key, reason: "wants to be seen", urge: p.urge, line, prompt: `${p.prompt} ${CLOSE}` });
+  }
   const top = found.sort((a, b) => b.urge / b.line - a.urge / a.line)[0];
-  return top ? { ...top, prompt: top.prompt ?? wakePrompt(db, s, top, now) } : null;
+  return top ? { ...top, prompt: top.prompt ?? wakePrompt(db, s, top, now, seenOn(cfg, agentId) ? placeOf(db, cfg, now) : "") } : null;
 }
 
 interface OwnWant { id: string; what: string; why: string; wanting: number; created_at: number; touched_at: number | null }
@@ -306,7 +312,7 @@ const CLOSE = "Nobody asked you for anything. This came from you. What do you wa
  * A short situation from the brain's own records. Only the agent's own words are quoted (its
  * wants, and the names of its bonds): what other people said never becomes a prompt.
  */
-function wakePrompt(db: Database.Database, s: InnerSnapshot, top: { kind: "need" | "want"; key: string }, now: number): string {
+function wakePrompt(db: Database.Database, s: InnerSnapshot, top: { kind: "need" | "want"; key: string }, now: number, /** Where others post, too. */ feed = ""): string {
   const out: string[] = [];
   const need = top.kind === "need" ? s.needs.find((n) => `need:${n.need}` === top.key)! : null;
   if (need) {
@@ -322,6 +328,7 @@ function wakePrompt(db: Database.Database, s: InnerSnapshot, top: { kind: "need"
   // What this one would do about it, when there is something they like. An idea, not a task.
   const own = need ? ownIdeaFor(db, need.need) : null;
   if (own) out.push(`What comes to mind: ${own}.`);
+  if (feed && (need?.need === "social" || need?.need === "relatedness")) out.push(`You could also see what the others are up to on ${feed}, and say something back.`);
   if (!need && also) out.push(`You're a bit ${FEELING[also.need]}.`);
   out.push(CLOSE);
   return out.join(" ");
@@ -537,6 +544,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "contact": return ok({ recorded: recordContact(agentId, cfg, { kind: s("kind"), from: s("from"), chat: s("chat"), count: args["count"], ...(args["messages"] === undefined ? {} : { messages: args["messages"] }) } as ContactAlert, now) });
     case "talk": return ok({ noticed: noticeTalk(agentId, cfg, { who: s("who"), ...(s("they") ? { they: s("they") } : {}), ...(s("me") ? { me: s("me") } : {}), ...(s("id") ? { id: s("id") } : {}) }, now) });
     case "felt": return ok({ felt: feltMoment(agentId, cfg, { who: s("who"), what: s("kind") as Moment, ...(s("id") ? { id: s("id") } : {}) }, now) });
+    case "posted": return ok({ noticed: posted(agentId, cfg, { id: s("id"), text: s("text") }, now) });
     case "finish": {
       if (typeof args["ok"] !== "boolean") return err("ok (true or false) is required");
       const r = finishWake(agentId, cfg, s("wake_id"), { ok: args["ok"], text: s("text"), ...(s("error") ? { error: s("error") } : {}), interrupted: args["interrupted"] === true, did: args["did"] === true, unfinished: args["unfinished"] === true }, now);
@@ -548,7 +556,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
       if (args["read"] === true) {
         const how = { session, fresh: args["fresh"] === true, private: args["private"] === true };
         // First: it goes by when they were last up, and the block itself is what counts as being up.
-        const known = buildEveryday(agentId, cfg, { ...how, text: s("about"), ...whereabouts(args["world"]), news: readSenses({ news: args["news"] })?.news ?? [] }, now), left = buildLeftOff(agentId, cfg, how, now);
+        const known = buildEveryday(agentId, cfg, { ...how, text: s("about"), ...whereabouts(args["world"]), ...(args["news"] === undefined ? {} : { news: readSenses({ news: args["news"] })?.news ?? [] }) }, now), left = buildLeftOff(agentId, cfg, how, now);
         return ok({ text: [known, left].filter(Boolean).join("\n\n") });
       }
       return ok({ saved: saveLeftOff(agentId, cfg, { session, text: s("text"), done: args["done"] === true }, now) });
@@ -568,7 +576,7 @@ export function dispatchWakeTool(agentId: string, cfg: Partial<BrainConfig>, arg
     case "stop": pauseWakes(agentId, s("reason") || "stopped", now); return ok({ paused: true });
     case "start": resumeWakes(agentId); return ok({ paused: false });
     case "status": { const st = wakeStatus(agentId, cfg, now); return st ? ok(st) : err(INNER_OFF); }
-    default: return err("action must be claim, finish, contact, talk, felt, signal, left_off, basics, know, together_out, together_sent, together_in, moves, move_keep, move_used, see, sight_keep, sights, look_for, stop, start or status");
+    default: return err("action must be claim, finish, contact, talk, felt, posted, signal, left_off, basics, know, together_out, together_sent, together_in, moves, move_keep, move_used, see, sight_keep, sights, look_for, stop, start or status");
   }
 }
 

@@ -345,6 +345,8 @@ export type { LeftOffInput, LeftOffRead } from "./inner-leftoff.js";
 export { tasted, tastesOf, tastesOn, tastesIn, noticeTastes, formatTastes } from "./inner-tastes.js";
 export type { Taste, TasteInput, TasteView, Standing, Sort } from "./inner-tastes.js";
 export { feel, feltMoment, MOMENTS, feelingsOf, feelingsOn, feelingsIn, noticeFeelings, formatFeelings } from "./inner-feelings.js";
+export { posted, postsOf, seenOn, urgesDb, formatSeen, REASONS } from "./inner-seen.js";
+export type { Reason, SeenConfig, Urge, PostView, Answer } from "./inner-seen.js";
 export type { Feeling, Moment, FeelInput, FeltNow } from "./inner-feelings.js";
 export { brainBasics, buildEveryday, everydayDetails, everydayOn, learn, knownTo } from "./inner-everyday.js";
 export type { EverydayRead, Senses, Known } from "./inner-everyday.js";

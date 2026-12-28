@@ -295,6 +295,19 @@ The brain gives a sensation and what it is about. What to call it, and what to d
 - **The owner is different.** An agent can be fond of its owner, love them and say so. It is never made to miss them, or be jealous or heartbroken over them (`selfWake.contact.ownerName`; set it, or the brain can't tell who that is). Nobody should have to come back to keep an agent from hurting.
 - **Privacy.** Whom it is about shows in private turns and in `status` only. The header, which group chats also have, says "Missing someone".
 
+## Wanting to be seen (with self-waking, off by default)
+
+Module `packages/core/src/inner-seen.ts`, `innerLife.seen` (`true` / `false`, or `{ where: "the Town Feed" }`; unset it follows self-waking). No schema change, no model call.
+
+Nobody posts because it is time to. There is no schedule and no number to reach.
+
+- **What makes them want it.** Something out of the ordinary that wants out, something that stings, something to get off their chest, or a long time in which nobody noticed them. It comes from what they lived, not from what was said in a conversation or what a memory says. Once posted, that reason is gone.
+- **Who wants it.** Traits set the start (vain and outgoing more, private and quiet less). Being answered moves it up, silence down by half as much, and each reason is learned by itself. Someone close they've been with lately makes them need a crowd less when something hurts.
+- **What it does.** It can wake them (`seen:<reason>`), and a private turn has one line about it. Posting, telling one person and keeping it to themselves are all named. They are told that everyone can read it. A lonely wake also mentions that they could see what the others are up to there.
+- **What comes back.** Answers are warm and reactions a little, more from someone close, less once it is usual. If nothing has come 36 hours later, it stings once, as much as they had hoped. The brain never says who should have answered.
+- **What a host sends.** `posted(agentId, cfg, { id, text })`, or `brain_wake {action: "posted", id, text}`, when the agent has posted. Then `news` (or the world's own) with `kind`: `reply`, `reaction`, `mention` or `post` (somebody else's own), `re`: the id of their post, and `n` for several at once. Each new answer needs a new id. Without `kind`, items whose id starts with `feed:` count as answers to the last post. Leave `news` out when you couldn't look: only `[]` means nobody answered.
+- **Where it shows.** In private turns and `brain_inner status`. Group chats can see "Seen" or "Overlooked" in the header, without names.
+
 ## What they come to like (with self-waking, off by default)
 
 Module `packages/core/src/inner-tastes.ts`, `innerLife.tastes` (`true` / `false`; unset it follows self-waking). No schema change, no model call.

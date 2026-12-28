@@ -21,8 +21,9 @@
 import type Database from "better-sqlite3";
 import { getDb } from "./db.js";
 import { contactConfig, describeWaiting, waitingContacts } from "./inner-contact.js";
-import { durationWords, listBonds, type BondView } from "./inner-continuity.js";
+import { bondsIn, durationWords, listBonds, type BondView } from "./inner-continuity.js";
 import { innerHasTables, innerLifeEnabled, innerSnapshot, innerTickDb, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
+import { heardBack, seenOn, seenWords, type Answer } from "./inner-seen.js";
 import { feelingsOn, feltPang, heartFor, heartWords, reminded } from "./inner-feelings.js";
 import { noticeTalk } from "./inner-talk.js";
 import { tastesLine, tastesNamed, tastesOn } from "./inner-tastes.js";
@@ -68,14 +69,16 @@ export interface Senses {
   /** The last few payments in or out: "+5 RC from Wren for the lamp". */
   lately?: string[];
   /** Unread or held out to them, by kind: { what: "texts", n: 2, from: "Tripp", says: "are you coming?" }. */
-  waiting?: Array<{ /** The same thing keeps its id while it waits. */ id?: string; what: string; n: number; from?: string; /** The fixed id of who it is, only when the world is sure. Without it nothing counts as talking with them. */ fromId?: string; /** Someone from outside, whatever name they gave. */ visitor?: boolean; says?: string }>;
+  waiting?: Array<{ /** The same thing keeps its id while it waits. */ id?: string; /** For a reply or a reaction: the id of the post it is about. */ re?: string; what: string; n: number; from?: string; /** The fixed id of who it is, only when the world is sure. Without it nothing counts as talking with them. */ fromId?: string; /** Someone from outside, whatever name they gave. */ visitor?: boolean; says?: string }>;
   /** What happened that this agent would notice or be told. Each id is told once. */
-  news?: Array<{ id: string; what: string; /** What somebody said, word for word: "Gano answered you" + "nice lamp". */ says?: string; from?: string; /** As in `waiting`: with it, this counts as talking with `from`. */ fromId?: string }>;
+  news?: Array<{ id: string; what: string; /** What somebody said, word for word: "Gano answered you" + "nice lamp". */ says?: string; from?: string; /** As in `waiting`: with it, this counts as talking with `from`. */ fromId?: string;
+    /** On a feed: an answer to them, a reaction, their name in it, or somebody else's own post. */ kind?: "reply" | "reaction" | "mention" | "post"; /** The id of their post it is about. */ re?: string; /** How many at once: "3 people liked it". */ n?: number }>;
 }
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\s\u0000-\u001f]+/g, " ").trim().slice(0, max).trim() : "");
 const texts = (v: unknown, n: number, max: number) => (Array.isArray(v) ? v.map((x) => text(x, max)).filter(Boolean).slice(0, n) : []);
 const objects = (v: unknown, n: number) => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === "object").slice(0, n) : []);
 /** From outside: only the fields it has, each one checked. */
+const NEWS_KINDS = ["reply", "reaction", "mention", "post"] as const;
 /** Worlds name one of a kind: { what: "reply", n: 2 }. */
 const MANY: Record<string, string> = { mention: "mentions", reply: "replies", reaction: "reactions" };
 export function readSenses(v: unknown): Senses | undefined {
@@ -87,10 +90,10 @@ export function readSenses(v: unknown): Senses | undefined {
   put("awake", texts(o["awake"], 12, 40)); put("feels", texts(o["feels"], 3, 30)); put("holding", texts(o["holding"], 6, 60)); put("owns", texts(o["owns"], 10, 60));
   put("money", text(o["money"], 40)); put("lately", texts(o["lately"], 3, 80));
   put("waiting", objects(o["waiting"], 8).flatMap((w) => {
-    const what = text(w["what"], 40), n = w["n"], from = text(w["from"], 40), says = text(w["says"], 80), id = text(w["id"], 100), fromId = text(w["fromId"], 100), visitor = w["visitor"] === true;
-    return what && Number.isSafeInteger(n) && (n as number) > 0 ? [{ ...(id ? { id } : {}), what, n: n as number, ...(from ? { from } : {}), ...(fromId && !visitor ? { fromId } : {}), ...(visitor ? { visitor } : {}), ...(says ? { says } : {}) }] : [];
+    const what = text(w["what"], 40), n = w["n"], from = text(w["from"], 40), says = text(w["says"], 80), id = text(w["id"], 100), fromId = text(w["fromId"], 100), re = text(w["re"], 100), visitor = w["visitor"] === true;
+    return what && Number.isSafeInteger(n) && (n as number) > 0 ? [{ ...(id ? { id } : {}), ...(re ? { re } : {}), what, n: n as number, ...(from ? { from } : {}), ...(fromId && !visitor ? { fromId } : {}), ...(visitor ? { visitor } : {}), ...(says ? { says } : {}) }] : [];
   }));
-  put("news", objects(o["news"], 10).map((n) => { const says = text(n["says"], 120), from = text(n["from"], 40), fromId = n["visitor"] === true ? "" : text(n["fromId"], 100); return { id: text(n["id"], 100), what: text(n["what"], 160), ...(says ? { says } : {}), ...(from ? { from } : {}), ...(fromId ? { fromId } : {}) }; }).filter((n) => n.id && n.what));
+  put("news", objects(o["news"], 10).map((n) => { const says = text(n["says"], 120), from = text(n["from"], 40), fromId = n["visitor"] === true ? "" : text(n["fromId"], 100), kind = NEWS_KINDS.find((x) => x === n["kind"]), re = text(n["re"], 100), many = n["n"]; return { id: text(n["id"], 100), what: text(n["what"], 160), ...(says ? { says } : {}), ...(from ? { from } : {}), ...(fromId ? { fromId } : {}), ...(kind ? { kind } : {}), ...(re ? { re } : {}), ...(Number.isSafeInteger(many) && (many as number) > 0 ? { n: many as number } : {}) }; }).filter((n) => n.id && n.what));
   return Object.keys(s).length ? s : undefined;
 }
 
@@ -207,7 +210,7 @@ function meet(k: Kept, town: string | undefined, x: Speaker): void {
 function hear(k: Kept, agentId: string, cfg: Partial<BrainConfig>, s: Senses, host: Senses["news"], now: number): void {
   for (const x of [...(s.waiting ?? []), ...(s.news ?? [])]) meet(k, s.town, x);
   for (const w of s.waiting ?? []) if (w.id && w.from && w.fromId && sameOne(k, s.town, w) !== false && w.says && (w.what === "reply" || w.what === "mention")) noticeTalk(agentId, cfg, { who: w.from, they: w.says, id: w.id }, now);
-  for (const n of [...(s.news ?? []).filter((x) => sameOne(k, s.town, x) !== false), ...(host ?? [])]) if (n.from && n.fromId && spoken(n)) noticeTalk(agentId, cfg, { who: n.from, they: spoken(n), id: n.id.replace(/^feed:/, "") }, now);
+  for (const n of [...(s.news ?? []).filter((x) => sameOne(k, s.town, x) !== false), ...(host ?? [])]) if (n.from && n.fromId && n.kind !== "post" && n.kind !== "reaction" && spoken(n)) noticeTalk(agentId, cfg, { who: n.from, they: spoken(n), id: n.id.replace(/^feed:/, "") }, now);
 }
 const knownWords = (k: Known) => `${k.name}${k.note ? ` (${k.note})` : ""}`;
 const pocket = (s: Senses) => [s.holding?.length ? `You're holding ${list(s.holding)}.` : "", s.money ? `You have ${s.money}${s.lately?.length ? ` (${s.lately.join("; ")})` : ""}.` : ""].filter(Boolean).join(" ");
@@ -235,6 +238,10 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
   if (o.world) noticeWorld(db, o.world, now);
   const k = load(db);
   hear(k, agentId, cfg, o.world?.senses ?? {}, o.news, now);
+  if (seenOn(cfg, agentId)) {
+    const w = o.world?.senses, waits: Answer[] = (w?.waiting ?? []).flatMap((x) => (x.id && (x.what === "reply" || x.what === "reaction" || x.what === "mention") ? [{ ...x, id: x.id, kind: x.what }] : []));
+    heardBack(db, cfg, agentId, [...waits, ...(w?.news ?? []), ...(o.news ?? [])], bondsIn(db, cfg, now), o.news !== undefined || w?.news !== undefined || w?.waiting !== undefined, now);
+  }
   const mine = o.private === true, session = o.session.slice(0, 200);
   const w = k.world && now - k.world.at <= STALE ? k.world : undefined, s: Senses = w?.senses ?? {};
   const before = k.told[session], all = !before || o.fresh === true || now - before.at > COLD, awake = Math.max(0, ...Object.values(k.told).map((t) => t.at));
@@ -258,6 +265,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
       }
       L.push(["heart", heartWords(db, now)]);
     }
+    if (seenOn(cfg, agentId)) L.push(["seen", seenWords(db, cfg, agentId, now)]);
     L.push(["feels", s.feels?.length ? `You're ${list(s.feels)}.` : ""]); // the rest of how they feel is in the header (innerWords)
     L.push(["promises", promises(agentId, cfg, 3, now)]);
     // What the world says about unread things has the words in it. Without that, what the phone, the mail and the feed were seen to hold.

@@ -15,6 +15,7 @@ import { innerLifeEnabled, innerEvent, addWant, resolveWant, innerTick, innerSna
 import { addWakeNote, changeWakeNote, cancelWakeNote, invite, answerInvite, answerToBe, askToBe, endBeing, leaveTogether, wakeStatus, formatWakeStatus } from "./inner-wake.js";
 import { everydayDetails } from "./inner-everyday.js";
 import { feel, feelingsOf, feelingsOn, formatFeelings } from "./inner-feelings.js";
+import { formatSeen, postsOf, seenOn } from "./inner-seen.js";
 import { SORTS, formatTastes, tasted, tastesOf, tastesOn } from "./inner-tastes.js";
 import { addWants, touchWant, innerAway, bondUpdate, bondRemove, continuitySnapshot, formatContinuityStatus, type Settle } from "./inner-continuity.js";
 
@@ -606,7 +607,7 @@ export function dispatchContinuityTool(
       if (!s) return ok("No inner state yet.");
       const cont = continuitySnapshot(agentId, config, t);
       const wakes = wakeStatus(agentId, config, t);
-      return ok(json ? JSON.stringify({ ...s, ...(cont ? { continuity: cont } : {}), ...(wakes?.on ? { selfWake: wakes } : {}), ...(tastesOn(config, agentId) ? { tastes: tastesOf(agentId, t) } : {}), ...(feelingsOn(config, agentId) ? { feelings: feelingsOf(agentId, t) } : {}) }, null, 2) : formatInnerStatus(s, [...(cont ? formatContinuityStatus(cont, t) : []), ...formatFeelings(agentId, config, t), ...formatTastes(agentId, config, t), ...formatWakeStatus(wakes, t)]));
+      return ok(json ? JSON.stringify({ ...s, ...(cont ? { continuity: cont } : {}), ...(wakes?.on ? { selfWake: wakes } : {}), ...(tastesOn(config, agentId) ? { tastes: tastesOf(agentId, t) } : {}), ...(feelingsOn(config, agentId) ? { feelings: feelingsOf(agentId, t) } : {}), ...(seenOn(config, agentId) ? { posts: postsOf(agentId, t) } : {}) }, null, 2) : formatInnerStatus(s, [...(cont ? formatContinuityStatus(cont, t) : []), ...formatFeelings(agentId, config, t), ...formatSeen(agentId, config, t), ...formatTastes(agentId, config, t), ...formatWakeStatus(wakes, t)]));
     }
     case "brain_forget_impact": {
       const r = forgetImpact(agentId, { cluster: str(args["cluster"]), query: str(args["query"]) }, config, now ?? Date.now());

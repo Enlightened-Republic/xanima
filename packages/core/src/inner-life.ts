@@ -258,10 +258,12 @@ export interface InnerLifeConfig {
   tastes?: boolean;
   /** What they feel for each other and about what happens: love, missing someone, heartbreak and the rest (inner-feelings.ts). Default: on with selfWake. */
   feelings?: boolean;
+  /** Wanting to be seen, and what being answered or not does to them (inner-seen.ts). `where`: what they call the place where they post. Default: on with selfWake. */
+  seen?: boolean | import("./inner-seen.js").SeenConfig;
 }
 // the continuity keys are resolved by continuityConfig (inner-continuity.ts) and selfWake by selfWakeConfig (inner-wake.ts), not here
 type OptKeys = "traits" | "needRates" | "traitsByAgent" | "ownerSessionIds" | "ownerAllowFrom" | "episodeCueSkip" | "excludeAgents";
-type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake" | "leftOff" | "everyday" | "tastes" | "feelings";
+type ContinuityKeys = "headerExtraLines" | "wantResurface" | "away" | "weather" | "bonds" | "selfWake" | "leftOff" | "everyday" | "tastes" | "feelings" | "seen";
 export function innerConfig(cfg: Partial<BrainConfig> | undefined): Required<Omit<InnerLifeConfig, OptKeys | ContinuityKeys>> & Pick<InnerLifeConfig, OptKeys> {
   const raw = (cfg as { innerLife?: boolean | InnerLifeConfig } | undefined)?.innerLife;
   // Off unless asked for. `true` turns it on; so does an object (writing the block is opting in)
