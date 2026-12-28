@@ -97,7 +97,7 @@ describe("arguments", () => {
       for (let i = 0; i < n; i++) log(id, T0, { who: `Person ${i}`, what: "a fight", valence: -1 });
       const level = () => innerSnapshot(id, ON, T0 + H)!.needs.find((x) => x.need === "relatedness")!.level;
       getDb(id).prepare("UPDATE inner_needs SET level = 0.8 WHERE need = 'relatedness'").run();
-      const before = level(); innerSleep(id, ON, T0 + H); return before - level();
+      const before = level() + 0.25 * (1 - level()); innerSleep(id, ON, T0 + H); return before - level(); // against what a night gives back
     };
     expect(fall(0)).toBeCloseTo(0, 5); expect(fall(1)).toBeGreaterThan(0.02); expect(fall(1)).toBeLessThan(0.06); expect(fall(12)).toBeCloseTo(0.1, 2);
   });

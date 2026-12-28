@@ -458,9 +458,9 @@ describe("inner continuity: bonds", () => {
     bondUpdate(id2, ON, { who: "Ines", what: "a short hello", valence: 0.2 }, T0 + 40 * H);
     const a = relatedness(id, T0 + 40 * H), b = relatedness(id2, T0 + 40 * H);
     innerSleep(id, ON, T0 + 40 * H + MIN); innerSleep(id2, ON, T0 + 40 * H + MIN);
-    const drain = MIN / H / 72;
-    expect(relatedness(id, T0 + 40 * H + MIN)).toBeCloseTo(a - drain + 0.05, 4);  // warming: fed
-    expect(relatedness(id2, T0 + 40 * H + MIN)).toBeCloseTo(b - drain, 4);        // steady: not fed
+    const drain = MIN / H / 72, night = (x: number) => x - drain + 0.25 * (1 - x + drain);
+    expect(relatedness(id, T0 + 40 * H + MIN)).toBeCloseTo(night(a) + 0.05, 4);  // warming: fed
+    expect(relatedness(id2, T0 + 40 * H + MIN)).toBeCloseTo(night(b), 4);        // steady: not fed
     const cfg = { innerLife: { traits: [], bonds: false } };
     expect(bondUpdate(id, cfg as never, { who: "Ines", what: "x" }, T0).error).toMatch(/bonds are off/);
     expect(listBonds(id, cfg as never, T0 + 41 * H)).toEqual([]);

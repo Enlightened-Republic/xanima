@@ -324,6 +324,24 @@ Nobody is given a hobby, a favourite dish or a thing they can't stand. It comes 
 
 At most 200 things are kept, in `meta_kv` (`inner:tastes`), which a brain reset clears.
 
+## What doing something does to them (with self-waking and a world)
+
+An act that worked is felt at once, without `brain_inner`. Each one closes a share of what is **missing** in a need, so the first good thing after a dull day does the most and nobody gets happier without end.
+
+| What | Gives |
+|---|---|
+| making something (paint, carve, bake, write, repair) | competence, inspiration, fun, a little proud |
+| playing (kite, guitar, dancing, swimming, a game) | fun, some inspiration, playful |
+| giving, helping, inviting | relatedness, competence, connected |
+| sitting, tea, watching, reading | rest, some fun and inspiration |
+| going somewhere | inspiration, most of it the first time |
+| anything else they chose | autonomy, a little competence |
+| each thing said to them face to face | social, relatedness, some fun and inspiration |
+
+What has become a habit gives up to half less, until it has been left alone for a while. An act that failed, or that was reported before, gives nothing. Sleep gives back a part of every need.
+
+Over a simulated week, days with things to do and a friend in them keep an agent at okay or good; the same days alone end lonely and sad; days with nothing in them go sad within two or three days. How it really was stays theirs to say, and only that shapes their tastes.
+
 ## Schema v29 (additive)
 
 The migration adds the tables `inner_state`, `inner_needs`, `inner_moodlets`, `inner_wants`, `inner_events` and `inner_incentives`. Nothing existing is altered. A brain's inner state starts on its first tick after migration and does not replay history from before that point. `brain_reset` clears these tables.

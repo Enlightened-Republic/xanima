@@ -52,7 +52,7 @@ const things = (s: string): string[] => wordsOf(s).slice(1).filter((w) => w.leng
 const same = (a: string, b: string): boolean => a === b || (a.length > 3 && b.length > 3 && (a === `${b}s` || b === `${a}s`));
 
 /** What is left of it by now. The more often it was done, the longer it stays. */
-const strength = (t: Trace | undefined, now: number): number => (t ? t.s * 0.5 ** (Math.max(0, now - t.last) / (DAY * Math.min(180, 14 * (1 + t.n / 4)))) : 0);
+export const strength = (t: Trace | undefined, now: number): number => (t ? t.s * 0.5 ** (Math.max(0, now - t.last) / (DAY * Math.min(180, 14 * (1 + t.n / 4)))) : 0);
 const stronger = <T extends Trace>(t: T, now: number): T => {
   const s = strength(t, now), gain = t.n && now - t.last < HOUR ? 0.1 : 0.3;
   return Object.assign(t, { s: s + (1 - s) * gain, n: t.n + 1, last: now });

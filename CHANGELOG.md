@@ -4,6 +4,13 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### What they do does something to them (no schema change)
+
+- An act in a world that worked, and that counted as a new one, closes a part of what is missing in their needs and leaves a small mood: making something, playing, giving, resting, going out. A place never seen or a thing never tried inspires; what is a habit does less. Nothing to file for it.
+- Each thing said to them face to face is company.
+- A night gives back a part of every need, not only rest. Before this, a good and sociable life still sank to "sad" within three days.
+- Module `inner-lived.ts`, see docs/INNER-LIFE.md. Tests: `packages/core/test/inner-lived.test.ts`.
+
 ### Being spoken to face to face (no schema change)
 
 - `heard` in what a world says about an agent (`where`): words said to them in person wake them at once, with the words, and each `id` once. A failed turn leaves them to be heard again.

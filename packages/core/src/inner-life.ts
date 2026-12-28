@@ -43,6 +43,7 @@ import { identityFields } from "./identity.js";
 import { everydayOn, innerWords } from "./inner-everyday.js";
 import type { BrainConfig } from "./types.js";
 import { talksInTurns } from "./inner-talk.js";
+import { sleptDb } from "./inner-lived.js";
 import { feelTick } from "./inner-feelings.js";
 import { livedDb, ownIdeaDb, settleDb, tastesOn } from "./inner-tastes.js";
 import { continuityTurn, continuitySleep, type WantResurfaceConfig, type AwayConfig, type WeatherConfig, type BondsConfig } from "./inner-continuity.js";
@@ -350,7 +351,7 @@ export function readTraits(db: Database.Database, cfg?: Partial<BrainConfig>, ag
   return [...new Set(list.map(norm).filter(Boolean))].slice(0, MAX_TRAITS);
 }
 
-interface TraitMods { rate: Record<Need, number>; weight: Record<Need, number>; pos: number; neg: number; duration: number; rpeNeg: number; lossAversion: number; restLoad: number; praise: number; wants: Set<Need>; feeds: Partial<Record<InnerEventKind, Partial<Record<Need, number>>>>;
+export interface TraitMods { rate: Record<Need, number>; weight: Record<Need, number>; pos: number; neg: number; duration: number; rpeNeg: number; lossAversion: number; restLoad: number; praise: number; wants: Set<Need>; feeds: Partial<Record<InnerEventKind, Partial<Record<Need, number>>>>;
   /** Tastes are on: wants come from what they like, and they get used to things. The traits are the known ones, with their strength. */
   own?: Array<{ key: string; strength: number }> }
 /** @internal The traits of this agent at work, and whether its tastes are on. */
@@ -888,6 +889,7 @@ export function innerSleep(agentId: string, cfg: Partial<BrainConfig> = {}, now 
   db.transaction(() => {
     tickDb(db, cfg, now, agentId);
     adjustNeed(db, "rest", 0.35, now);
+    sleptDb(db, now);
     db.prepare("UPDATE inner_state SET last_rpe = 0, updated_at = ? WHERE id = 'singleton'").run(now);
     db.prepare("UPDATE inner_wants SET status = 'lapsed', resolved_at = ?, updated_at = ? WHERE status = 'open' AND source LIKE 'need:%' AND created_at < ?").run(now, now, now - 7 * 24 * HOUR);
     syncNeedMoodlets(db, modsOf(db, cfg, agentId), now);

@@ -24,7 +24,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getDb, migrateV38 } from "./db.js";
 import type { BrainConfig } from "./types.js";
-import { innerLifeEnabled, innerTickDb, innerSnapshot, innerHasTables, traitMods, NEED_SPECS, INNER_OFF, ownIdeaFor, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
+import { innerLifeEnabled, innerTickDb, innerSnapshot, innerHasTables, traitMods, NEED_SPECS, INNER_OFF, ownIdeaFor, modsOf, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
 import { durationWords } from "./inner-continuity.js";
 import { isSilentReplyText } from "./system-noise.js";
 import { buildLeftOff, saveLeftOff } from "./inner-leftoff.js";
@@ -34,13 +34,14 @@ import { placeOf, posted, seenOn, seenPulls } from "./inner-seen.js";
 import { feltMoment, feltTies, pullsOf, type Moment } from "./inner-feelings.js";
 import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
 import { noticeTalk, noticeTalkDb } from "./inner-talk.js";
+import { companyDb, livedThroughDb } from "./inner-lived.js";
 import { HEARD_KEY, hearNow, pickSaidTo, readSaidTo, unheard, type SaidTo } from "./inner-heard.js";
 import { livedDb, tastesOn } from "./inner-tastes.js";
 import { movesDb, keepMoveDb, dropMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { inFrontDb, keepSightDb, lookForDb, seeDb, sightsDb, SIGHT_H, SIGHT_W, type Glimpse, type SeeOptions, type Sight, type SightInput, type View, type Found } from "./inner-sight.js";
 import { brainBasics, buildEveryday, everydayOn, learn, noticeWorld, readSenses, sameSpeaker, type Senses } from "./inner-everyday.js";
 import { readVerb } from "./inner-verbs.js";
-import { changeHabitsDb, habitsDb, practise, usedTool, type Habits, type Practice } from "./inner-habits.js";
+import { changeHabitsDb, habitKey, habitsDb, practise, strength, usedTool, type Habits, type Practice } from "./inner-habits.js";
 import { describeIntent, intentDb, keepIntentDb, type Intent } from "./inner-intent.js";
 import { alsoWaiting, contactConfig, describeWaiting, pickContact, recordContactDb, reopenContact, waitingContacts, type ContactAlert, type ContactConfig, type WaitingContact } from "./inner-contact.js";
 
@@ -213,7 +214,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     // Someone speaks to them: that can't wait, and has its own limit.
     const said = pickSaidTo(db, world?.heard, c.talksPerHour, unlimited, now);
     if (said) {
-      for (const s of said.said) if (s.from && s.fromId && sameSpeaker(db, world?.senses?.town, s)) noticeTalkDb(db, cfg, { who: s.from, they: s.says, id: s.id }, now);
+      for (const s of said.said) if (s.from && s.fromId && sameSpeaker(db, world?.senses?.town, s)) { if (noticeTalkDb(db, cfg, { who: s.from, they: s.says, id: s.id }, now)) companyDb(db, s.from, modsOf(db, cfg, agentId), now); }
       const session = together ? outNow(db) : null;
       return { wake: record(db, { kind: "world", key: said.key, reason: said.reason, urge: 1, line: 0, prompt: said.prompt, chats: [], ...(session ? { session: sessionOf(session) } : {}) }, now, opts.host) };
     }
@@ -467,7 +468,7 @@ export function hearMeanwhile(agentId: string, cfg: Partial<BrainConfig>, world:
   const db = getDb(agentId);
   return db.transaction(() => {
     const h = hearNow(db, world.heard);
-    for (const s of h?.said ?? []) if (s.from && s.fromId && sameSpeaker(db, world.senses?.town, s)) noticeTalkDb(db, cfg, { who: s.from, they: s.says, id: s.id }, now);
+    for (const s of h?.said ?? []) if (s.from && s.fromId && sameSpeaker(db, world.senses?.town, s)) { if (noticeTalkDb(db, cfg, { who: s.from, they: s.says, id: s.id }, now)) companyDb(db, s.from, modsOf(db, cfg, agentId), now); }
     return h?.text ?? "";
   }).immediate();
 }
@@ -540,7 +541,18 @@ export const habitsOf = (agentId: string, cfg: Partial<BrainConfig>): Habits | n
 /** They did something in the world, or it didn't work (`ok: false`, with the same id when it had begun). */
 export function practiseAct(agentId: string, cfg: Partial<BrainConfig>, p: Practice, now = Date.now()): boolean {
   if (!selfWakeOn(cfg, agentId) || !p.id) return false;
-  changeHabitsDb(getDb(agentId), (h) => practise(h, p, now));
+  const db = getDb(agentId);
+  db.transaction(() => {
+    let done: { what: string; times: number; usual: number } | null = null;
+    changeHabitsDb(db, (h) => {
+      const key = habitKey(p.what ?? ""), was = h.acts[key], n = was?.n ?? 0, usual = was ? strength(was, now) : 0;
+      practise(h, p, now);
+      if (p.ok && p.what && (h.acts[key]?.n ?? 0) > n) done = { what: p.what, times: n, usual }; // counted: not one they sent before
+    });
+    if (!done) return;
+    innerTickDb(db, cfg, now, agentId);
+    livedThroughDb(db, done, modsOf(db, cfg, agentId), now);
+  }).immediate();
   return true;
 }
 /** They used a tool. */
