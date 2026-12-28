@@ -6,7 +6,7 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ### The next thing (no schema change)
 
-- With a body in a world, somebody who wants for nothing thinks of the next thing after about `innerLife.selfWake.idleMinutes` (default 90, 0 is never) of nothing going on, between 7 and 23 o'clock. Before this, a content agent stood in one place for six hours. Letting it pass doubles the wait. It counts toward `dailyMax`.
+- With a body in a world, somebody who wants for nothing thinks of the next thing after about `innerLife.selfWake.idleMinutes` (default 90, 0 is never) of nothing going on, between 7 and 23 o'clock. Before this, a content agent stood in one place for six hours. Letting it pass doubles the wait. It counts toward `dailyMax`. Somebody brand new counts from the hour their inner life began.
 - Tests: `packages/core/test/inner-idle.test.ts`.
 
 ### What they do does something to them (no schema change)
@@ -21,6 +21,7 @@ All notable changes to the Sharpwave TypeScript MCP server.
 - `heard` in what a world says about an agent (`where`): words said to them in person wake them at once, with the words, and each `id` once. A failed turn leaves them to be heard again.
 - The wake says that what they put between quotes at the start of their answer is said out loud; the host carries it over.
 - Said while a turn of theirs is already running, they hear it there: `brain_wake hear` (`hearMeanwhile`) returns the new words once, and they are not woken for them again.
+- A world that starts anew and gives out its ids from 1 again is still heard: an id is known together with who said what, and is forgotten once the world no longer lists it.
 - `innerLife.selfWake.talksPerHour` (default 40) is their limit. They don't count toward `dailyMax`.
 - Module `inner-heard.ts`, see docs/INNER-LIFE.md. Tests: `packages/core/test/inner-heard.test.ts`.
 

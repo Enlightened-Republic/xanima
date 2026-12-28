@@ -22,6 +22,10 @@ describe("nothing going on", () => {
     finishWake(id, cfg(), w.id, { ok: true, text: "I'll let it pass." }, w.t);
     expect(first(id, cfg(), w.t + H / 12, w.t + 8 * H)!.t - w.t).toBeGreaterThan(2.2 * H); closeDb(id);
   });
+  it("somebody brand new doesn't wait for a need either", () => {
+    const id = `idle-${randomUUID().slice(0, 6)}`; innerTick(id, cfg(), NOON);
+    expect(first(id, cfg(), NOON, NOON + 3 * H)?.reason).toBe("nothing going on"); closeDb(id);
+  });
   it("late it says so, at night nobody is woken for it, and the morning is a new day", () => {
     const id = content(), day = NOON - 12 * H; finishWake(id, cfg(), claimWake(id, cfg(), day + 19.8 * H, { world: { ...world, heard: [{ id: "s2", says: "Night.", from: "Moss" }] } }).wake!.id, { ok: true, text: "Night." }, day + 19.8 * H);
     const late = first(id, cfg(), day + 20 * H, day + 23 * H)!; expect(late.prompt).toContain("It's getting late."); finishWake(id, cfg(), late.id, { ok: true, text: "DO: go home" }, late.t);

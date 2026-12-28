@@ -35,7 +35,7 @@ import { feltMoment, feltTies, pullsOf, type Moment } from "./inner-feelings.js"
 import { answerTie, askTie, endTie, type TieResult } from "./inner-ties.js";
 import { noticeTalk, noticeTalkDb } from "./inner-talk.js";
 import { companyDb, livedThroughDb } from "./inner-lived.js";
-import { HEARD_KEY, hearNow, pickSaidTo, readSaidTo, unheard, type SaidTo } from "./inner-heard.js";
+import { HEARD_KEY, forgetSaid, hearNow, pickSaidTo, readSaidTo, unheard, type SaidTo } from "./inner-heard.js";
 import { livedDb, tastesOn } from "./inner-tastes.js";
 import { movesDb, keepMoveDb, dropMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { inFrontDb, keepSightDb, lookForDb, seeDb, sightsDb, SIGHT_H, SIGHT_W, type Glimpse, type SeeOptions, type Sight, type SightInput, type View, type Found } from "./inner-sight.js";
@@ -215,6 +215,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
       if (wake) return { wake: record(db, wake, now, opts.host) };
     }
     // Someone speaks to them: that can't wait, and has its own limit.
+    if (world) forgetSaid(db, world.heard);
     const said = pickSaidTo(db, world?.heard, c.talksPerHour, unlimited, now);
     if (said) {
       for (const s of said.said) if (s.from && s.fromId && sameSpeaker(db, world?.senses?.town, s)) { if (noticeTalkDb(db, cfg, { who: s.from, they: s.says, id: s.id }, now)) companyDb(db, s.from, modsOf(db, cfg, agentId), now); }
@@ -249,7 +250,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     if (!s) return no("off");
     const pick = strongest(db, agentId, cfg, c, s, last?.at ?? 0, now);
     if (pick) return start(pick);
-    const next = c.idleMinutes && world && !world.moving ? whatNow(db, agentId, world, c.idleMinutes, Math.max(talk ?? 0, last?.ended_at ?? last?.at ?? 0), now) : null;
+    const next = c.idleMinutes && world && !world.moving ? whatNow(db, agentId, world, c.idleMinutes, Math.max(talk ?? 0, last?.ended_at ?? last?.at ?? 0) || (db.prepare("SELECT created_at AS at FROM inner_state").get() as { at: number }).at, now) : null;
     return next ? start(next) : no("nothing_strong_enough");
   }).immediate();
   const out = c.together ? outCount(db) : 0;
