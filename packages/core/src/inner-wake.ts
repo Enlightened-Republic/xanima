@@ -152,11 +152,13 @@ const LOST_MS = 30 * MIN;
 
 // ─── claim ───────────────────────────────────────────────────────────────────
 
-export type WakeSkip = "off" | "paused" | "already_awake" | "resting" | "daily_cap" | "in_conversation" | "nothing_strong_enough";
+export type WakeSkip = "off" | "paused" | "already_awake" | "resting" | "daily_cap" | "in_conversation" | "in_the_middle" | "nothing_strong_enough";
 export interface WakeOrder { /** The host's picture that belongs to it: show them the picture itself. */ picture?: string; id: string; kind: WakeKind; key: string; reason: string; urge: number; line: number; prompt: string; /** Group chats and hangouts this wake is about to answer. While it runs, pass them as `busyChats` for the others in them. */ chats: string[]; /** The conversation it belongs in, when it is not the agent's own. */ session?: string }
 /** Where this agent's body is, as the world says. `place` is "" on the way somewhere. */
 export interface Whereabouts {
   place: string; moving?: boolean;
+  /** In the middle of something that is over soon, like a ride. What they feel like waits until then. What happens to them doesn't. */
+  busy?: boolean;
   /** Every place the world knows by name. A hangout anywhere else needs no walking. */
   places?: readonly string[];
   /** Something they were in the middle of when a turn was cut off, and that waits as it was. */
@@ -240,6 +242,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
       const session = together ? outNow(db) : null;
       return { wake: record(db, { kind: "world", key: `world-saw:${saw.id}`, reason: `saw: ${oneLine(saw.what, 200)}`, urge: 1, line: 0, prompt: `Something caught your eye: ${oneLine(saw.what, 300)} ${saw.picture ? "You are looking at it now. " : ""}Take it in. You can go closer, look around, tell someone, or carry on. If you let it pass, say so.`, chats: [], ...(saw.picture ? { picture: saw.picture } : {}), ...(session ? { session: sessionOf(session) } : {}) }, now, opts.host) };
     }
+    if (world?.busy) return no("in_the_middle"); // nobody gets off a bus because they feel like something else
     const last = db.prepare("SELECT at, ended_at FROM inner_wakes ORDER BY at DESC, rowid DESC LIMIT 1").get() as { at: number; ended_at: number | null } | undefined;
     if (last && now - (last.ended_at ?? last.at) < c.restMinutes * MIN) return no("resting");
     if (capped) return no("daily_cap");
@@ -712,7 +715,7 @@ export function readWhereabouts(v: unknown): Whereabouts | undefined {
   const o = v as Record<string, unknown> | null | undefined;
   if (!o || typeof o !== "object" || typeof o["place"] !== "string") return undefined;
   const unfinished = thing(o["unfinished"]), finished = thing(o["finished"]), senses = readSenses(o["senses"]), heard = readSaidTo(o["heard"]), differently = (o["finished"] as { ok?: unknown } | null | undefined)?.ok === false, saw = thing(o["saw"]), pic = (o["saw"] as { picture?: unknown } | undefined)?.picture;
-  return { place: o["place"].slice(0, 100), moving: o["moving"] === true, places: Array.isArray(o["places"]) ? o["places"].filter((p): p is string => typeof p === "string").slice(0, 500) : [], ...(unfinished ? { unfinished } : {}), ...(finished ? { finished: differently ? { ...finished, ok: false } : finished } : {}), ...(senses ? { senses } : {}), ...(heard.length ? { heard } : {}), ...(saw ? { saw: { ...saw, ...(typeof pic === "string" && pic ? { picture: pic.slice(0, 500) } : {}) } } : {}) };
+  return { place: o["place"].slice(0, 100), moving: o["moving"] === true, ...(o["busy"] === true ? { busy: true } : {}), places: Array.isArray(o["places"]) ? o["places"].filter((p): p is string => typeof p === "string").slice(0, 500) : [], ...(unfinished ? { unfinished } : {}), ...(finished ? { finished: differently ? { ...finished, ok: false } : finished } : {}), ...(senses ? { senses } : {}), ...(heard.length ? { heard } : {}), ...(saw ? { saw: { ...saw, ...(typeof pic === "string" && pic ? { picture: pic.slice(0, 500) } : {}) } } : {}) };
 }
 const whereabouts = (v: unknown) => { const world = readWhereabouts(v); return world ? { world } : {}; };
 const hostOf = (v: unknown) => { const h = v as { id?: unknown; run?: unknown } | null | undefined; return h && typeof h === "object" && typeof h.id === "string" && h.id && typeof h.run === "string" && h.run ? { host: { id: h.id.slice(0, 200), run: h.run.slice(0, 100) } } : {}; };

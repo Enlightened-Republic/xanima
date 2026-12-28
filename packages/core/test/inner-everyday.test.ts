@@ -164,6 +164,7 @@ describe("what they just know", () => {
     const r = buildEveryday(id, on(), { session: GROUP, world: world({ money: "40 RC", weather: "sunny", news: [{ id: "x", what: "secret" }] }) }, T0);
     expect(r).toBe("[What you just know]\nIt's Monday 2 November, 8:30 in the morning.\nYou're at the bench. Outside: sunny.");
     expect(at(id, T0)).toContain("secret");
+    const on7 = buildEveryday(start(), on(), { session: GROUP, world: { ...world({}), place: "on the 7 bus" } }, T0); expect(on7).toContain("You're on the 7 bus.");
   });
 
   it("promises: the late one first, and it nags", () => {

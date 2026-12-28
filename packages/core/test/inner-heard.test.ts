@@ -27,6 +27,13 @@ describe("someone speaks to them", () => {
     expect(claimWake(id, cfg(), T0 + 1000, at(moss("s1", "Morning! Is that seat free?"))).wake).toBeNull();
     expect(claimWake(id, cfg(), T0 + 2000, at(moss("s1", "Morning! Is that seat free?"), moss("s2", "Thanks."))).wake!.prompt).toMatch(/^Moss says to you: "Thanks\."/);
   });
+  it("on a ride, what they feel like waits and what is said to them doesn't", () => {
+    const c = { innerLife: { traits: [], needRates: { ...calm, fun: 3600 }, selfWake: { enabled: true, restMinutes: 0, quietMinute: 0 } } } as Cfg, id = some(c), ride = (busy: boolean, ...heard: SaidTo[]) => ({ world: readWhereabouts({ place: "on the bus", moving: true, busy, heard })! });
+    expect(claimWake(id, c, T0 + 2 * H, ride(true)).skip).toBe("in_the_middle");
+    const w = claimWake(id, c, T0 + 2 * H + 1000, ride(true, moss("s1", "Is that seat free?"))).wake!; expect(w.key).toBe("world-said:s1");
+    finishWake(id, c, w.id, { ok: true, text: "Hm." }, T0 + 2 * H + 1000);
+    expect(claimWake(id, c, T0 + 3 * H, ride(true)).skip).toBe("in_the_middle"); expect(claimWake(id, c, T0 + 3 * H, ride(false)).wake).not.toBeNull();
+  });
   it("several at once are one wake", () => {
     const w = claimWake(some(), cfg(), T0, at(moss("s1", "Hey."), moss("s2", "You there?"), { id: "s3", says: "Hi both", from: "Moss", visitor: true })).wake!;
     expect(w.prompt.split("\n").slice(0, 3)).toEqual(['Moss says to you: "Hey."', 'And: "You there?"', 'A visitor called Moss says to you: "Hi both"']);

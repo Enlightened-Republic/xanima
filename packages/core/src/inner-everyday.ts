@@ -33,6 +33,9 @@ import { injectionCategories } from "./injection-control.js";
 import { looksLikeInjection } from "./quarantine.js";
 import type { BrainConfig } from "./types.js";
 
+/** "at the pond", and "on the bus" when the world says it like that itself. */
+const placed = (place: string): string => (/^(?:in|on|at|inside|outside|under|by|near|beside|behind|between|next to|in front of)\s/i.test(place) ? place : `at ${place}`);
+
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 /** In a conversation that goes on, the time is told again after this long. */
 const TIME_AGAIN = 15 * MIN;
@@ -259,7 +262,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
 
   const gone = mine && all && awake && now - awake > COLD ? ` It's been ${durationWords(now - awake)} since you were last up.` : "";
   const timed = all || now - before.time >= TIME_AGAIN;
-  L.push(["where", [w?.place ? `You're at ${w.place}.` : "", s.weather ? `Outside: ${end(s.weather)}` : ""].filter(Boolean).join(" ")]);
+  L.push(["where", [w?.place ? `You're ${placed(w.place)}.` : "", s.weather ? `Outside: ${end(s.weather)}` : ""].filter(Boolean).join(" ")]);
   if (mine) {
     const near = s.near ?? [], bonds = listBonds(agentId, cfg, now);
     L.push(["near", near.length ? `Close by: ${list(near.map((p) => `${p.name ?? "someone you don't know"}${p.doing ? ` (${p.doing})` : ""}`))}.` : ""]);
@@ -326,7 +329,7 @@ export function brainBasics(agentId: string, cfg: Partial<BrainConfig>, now = Da
   const db = getDb(agentId), k = load(db), most = mattersMost(db, cfg, now);
   const me = text((db.prepare("SELECT identity FROM self_model WHERE id = 'singleton'").get() as { identity?: string } | undefined)?.identity, 600);
   const people = [...listBonds(agentId, cfg, now)].sort((a, b) => close(b) - close(a)).slice(0, 6).map((b) => (b.line ? `${b.who} (${b.line})` : b.who)), s = k.world?.senses;
-  return [me ? `Who you are: ${me}` : "", k.world?.place ? `You were at ${k.world.place}.` : "", s ? pocket(s).replace(/You're holding/, "You were holding").replace(/You have/, "You had") : "", people.length ? `Your people: ${people.join("; ")}.` : "", tastesOn(cfg, agentId) ? tastesLine(agentId, now) : "", promises(agentId, cfg, 3, now), most ? end(`You remember: ${most}`) : ""].filter(Boolean).join("\n");
+  return [me ? `Who you are: ${me}` : "", k.world?.place ? `You were ${placed(k.world.place)}.` : "", s ? pocket(s).replace(/You're holding/, "You were holding").replace(/You have/, "You had") : "", people.length ? `Your people: ${people.join("; ")}.` : "", tastesOn(cfg, agentId) ? tastesLine(agentId, now) : "", promises(agentId, cfg, 3, now), most ? end(`You remember: ${most}`) : ""].filter(Boolean).join("\n");
 }
 
 /** Everything they could know when they stop and think about it: the details behind the few lines of a turn. */
@@ -335,7 +338,7 @@ export function everydayDetails(agentId: string, cfg: Partial<BrainConfig>, now 
   const k = load(getDb(agentId)), s = k.world?.senses ?? {}, places = k.known.filter((x) => x.kind === "place"), things = k.known.filter((x) => x.kind === "thing");
   const recent = (xs: Known[]) => [...xs].sort((a, b) => b.at - a.at).slice(0, 40).map(knownWords).join("; ");
   return [
-    `It's ${clockWords(now)}.`, k.world?.place ? `You're at ${k.world.place}${now - k.world.at > STALE ? `, or were ${durationWords(now - k.world.at)} ago` : ""}.` : "",
+    `It's ${clockWords(now)}.`, k.world?.place ? `You're ${placed(k.world.place)}${now - k.world.at > STALE ? `, or were ${durationWords(now - k.world.at)} ago` : ""}.` : "",
     feeling(agentId, cfg, s.feels ?? [], now), promises(agentId, cfg, 20, now), pocket(s), s.owns?.length ? `Yours: ${s.owns.join("; ")}.` : "", s.awake?.length ? `Awake: ${list(s.awake)}.` : "",
     places.length ? `Places you know: ${recent(places)}.` : "", things.length ? `Things you know: ${recent(things)}.` : "",
   ].filter(Boolean).join("\n");
