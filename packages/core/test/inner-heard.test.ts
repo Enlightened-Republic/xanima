@@ -38,6 +38,19 @@ describe("someone speaks to them", () => {
     const w = claimWake(some(), cfg(), T0, at(moss("s1", "Hey."), moss("s2", "You there?"), { id: "s3", says: "Hi both", from: "Moss", visitor: true })).wake!;
     expect(w.prompt.split("\n").slice(0, 3)).toEqual(['Moss says to you: "Hey."', 'And: "You there?"', 'A visitor called Moss says to you: "Hi both"']);
   });
+  it("who writes or reports from afar isn't in front of them, and who stands there is", () => {
+    const text = (id: string, says: string, from = "Ann") => ({ id, says, from, afar: true });
+    const far = claimWake(some(), cfg(), T0, at(text("a1", "(by text) are you up?"), text("a2", "(by text) hello?"))).wake!.prompt;
+    expect(far).toMatch(/^Ann says to you: "\(by text\) are you up\?" \(from afar\)\nAnd: "\(by text\) hello\?" \(from afar\)\nThey aren't here with you\./); expect(far).not.toContain("right in front of you");
+    const both = claimWake(some(), cfg(), T0, at(moss("s1", "Hey."), text("a1", "(report) the lamp is gone"))).wake!.prompt;
+    expect(both).toContain('Moss says to you: "Hey."\nAnn says to you: "(report) the lamp is gone" (from afar)\nWhoever is marked "from afar" isn\'t here'); expect(both).toContain("The others are right in front of you");
+    expect(readWhereabouts({ place: "here", heard: [{ id: "x", says: "hi", afar: true }, { id: "y", says: "hi", afar: "yes" }] })!.heard).toEqual([{ id: "x", says: "hi", afar: true }, { id: "y", says: "hi" }]);
+  });
+  it("a report that waited already wakes them once, and not again after a gap in what the world says", () => {
+    const id = some(), c = cfg(), r = { id: "r13", says: "(report) the lamp is gone", from: "Ann", afar: true }, w = claimWake(id, c, T0, at(r)).wake!;
+    expect(w.prompt).toContain("the lamp is gone"); finishWake(id, c, w.id, { ok: true, text: "Hm." }, T0);
+    for (const h of [[r], [], [r], [moss("s1", "Hey."), r]]) { const n = claimWake(id, c, T0 + 1000, at(...h)).wake; if (n) { expect(n.prompt).not.toContain("lamp"); finishWake(id, c, n.id, { ok: true, text: "Hm." }, T0 + 1000); } }
+  });
   it("a turn that failed is made up for", () => {
     const id = some(), w = claimWake(id, cfg(), T0, at(moss("s1", "Hey."))).wake!;
     finishWake(id, cfg(), w.id, { ok: false, error: "boom" }, T0);
