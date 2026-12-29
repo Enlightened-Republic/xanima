@@ -103,9 +103,7 @@ export function readSenses(v: unknown): Senses | undefined {
 // ─── what they know ──────────────────────────────────────────────────────────
 
 export type KnownKind = "place" | "thing";
-export interface Known { kind: KnownKind; name: string; /** What they know about it: who lives there, the rule of a game. */ note?: string; at: number; /** They have been there themselves. */ been?: boolean;
-  /** A thing of their own that they can work with, like a sewing machine: the acts it takes, in order, and other words that bring it to mind ("sewing"). */
-  how?: string[]; when?: string[] }
+export interface Known { kind: KnownKind; name: string; /** What they know about it: who lives there, the rule of a game. */ note?: string; at: number; /** They have been there themselves. */ been?: boolean }
 interface Kept {
   /** By conversation: when it was last told something, and each line as it was told. */
   told: Record<string, { at: number; time: number; lines: Record<string, string> }>;
@@ -124,20 +122,19 @@ function load(db: Database.Database): Kept {
 }
 const save = (db: Database.Database, k: Kept) => { db.prepare("INSERT OR REPLACE INTO meta_kv (key, value) VALUES (?, ?)").run(KEY, JSON.stringify(k)); };
 
-function learnInto(k: Kept, i: { kind: KnownKind; name: string; note?: string; been?: boolean; how?: string[]; when?: string[] }, now: number): void {
+function learnInto(k: Kept, i: { kind: KnownKind; name: string; note?: string; been?: boolean }, now: number): void {
   const old = k.known.find((x) => x.kind === i.kind && nameKey(x.name) === nameKey(i.name));
-  if (old) { old.at = now; if (i.note) old.note = i.note; if (i.been) old.been = true; if (i.how) { old.how = i.how; old.when = i.when ?? []; } return; }
-  k.known.push({ kind: i.kind, name: i.name, ...(i.note ? { note: i.note } : {}), at: now, ...(i.been ? { been: true } : {}), ...(i.how ? { how: i.how, when: i.when ?? [] } : {}) });
-  // What is their own is not forgotten for all the places they passed.
-  if (k.known.length > MAX_KNOWN) k.known = k.known.sort((a, b) => Number(!!b.how) - Number(!!a.how) || b.at - a.at).slice(0, MAX_KNOWN);
+  if (old) { old.at = now; if (i.note) old.note = i.note; if (i.been) old.been = true; return; }
+  k.known.push({ kind: i.kind, name: i.name, ...(i.note ? { note: i.note } : {}), at: now, ...(i.been ? { been: true } : {}) });
+  if (k.known.length > MAX_KNOWN) k.known = k.known.sort((a, b) => b.at - a.at).slice(0, MAX_KNOWN);
 }
-/** They found out about these: somebody told them, or the host says what is already theirs to know. With `gone: true` it is taken back. Returns how many made sense. */
+/** They found out about these: somebody told them, or the host says what is already theirs to know. Returns how many made sense. */
 export function learn(agentId: string, cfg: Partial<BrainConfig>, items: unknown, now = Date.now()): number {
   if (!everydayOn(cfg, agentId)) return 0;
-  const good = objects(items, 100).flatMap((i) => { const name = text(i["name"], 60), how = i["kind"] === "thing" ? texts(i["how"], 6, 120) : [], note = text(i["note"], how.length ? 1000 : 160); return nameKey(name) ? [{ kind: (i["kind"] === "thing" ? "thing" : "place") as KnownKind, name, ...(note ? { note } : {}), ...(how.length ? { how, when: texts(i["when"], 12, 40) } : {}), ...(i["gone"] === true ? { gone: true } : {}) }] : []; });
+  const good = objects(items, 100).flatMap((i) => { const name = text(i["name"], 60), note = text(i["note"], 160); return nameKey(name) ? [{ kind: (i["kind"] === "thing" ? "thing" : "place") as KnownKind, name, ...(note ? { note } : {}) }] : []; });
   if (!good.length) return 0;
   const db = getDb(agentId);
-  db.transaction(() => { const k = load(db); for (const i of good) if (i.gone) k.known = k.known.filter((x) => x.kind !== i.kind || nameKey(x.name) !== nameKey(i.name)); else learnInto(k, i, now); save(db, k); }).immediate();
+  db.transaction(() => { const k = load(db); for (const i of good) learnInto(k, i, now); save(db, k); }).immediate();
   return good.length;
 }
 export const knownTo = (agentId: string): Known[] => load(getDb(agentId)).known.sort((a, b) => b.at - a.at);
@@ -224,8 +221,6 @@ function hear(k: Kept, agentId: string, cfg: Partial<BrainConfig>, s: Senses, ho
   for (const w of s.waiting ?? []) if (w.id && w.from && w.fromId && sameOne(k, s.town, w) !== false && w.says && (w.what === "reply" || w.what === "mention")) noticeTalk(agentId, cfg, { who: w.from, they: w.says, id: w.id }, now);
   for (const n of [...(s.news ?? []).filter((x) => sameOne(k, s.town, x) !== false), ...(host ?? [])]) if (n.from && n.fromId && !n.visitor && n.kind !== "post" && n.kind !== "reaction" && spoken(n)) noticeTalk(agentId, cfg, { who: n.from, they: spoken(n), id: n.id.replace(/^feed:/, "") }, now);
 }
-/** What they know about a thing of their own, the way somebody knows their sewing machine. */
-const toolWords = (k: Known) => `The ${k.name.replace(/^(?:the|my|a|an)\s+/i, "")} is yours to use.${k.note ? ` ${end(k.note)}` : ""} How you use it: ${k.how!.join(", then ")}.`;
 const knownWords = (k: Known) => `${k.name}${k.note ? ` (${k.note})` : ""}`;
 const pocket = (s: Senses) => [s.holding?.length ? `You're holding ${list(s.holding)}.` : "", s.money ? `You have ${s.money}${s.lately?.length ? ` (${s.lately.join("; ")})` : ""}.` : ""].filter(Boolean).join(" ");
 
@@ -290,11 +285,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
     L.push(["waiting", s.waiting?.length ? `Waiting for you: ${s.waiting.slice(0, 4).map((x) => `${x.n} ${x.n > 1 ? (MANY[x.what] ?? x.what) : x.what}${x.visitor ? ` from a visitor${x.from ? ` called ${x.from}${posing(x) ? ` (${posing(x)})` : ""}` : ""}` : x.from ? ` from ${x.from}${other(x)}` : ""}${x.says ? `, ${quote(x.says)}` : ""}`).join("; ")}${s.waiting.length > 4 ? `; and ${s.waiting.length - 4} more` : ""}.` : seen.length ? `Waiting for you: ${describeWaiting(seen, contactConfig(cfg))}.` : ""]);
     L.push(["pocket", pocket(s)]);
     if (tastesOn(cfg, agentId)) for (const t of tastesNamed(db, about, now)) L.push([`known:taste:${t.key}`, end(t.text)]);
-    const tools = k.known.filter((x) => x.how);
-    // Whoever has a workshop knows that they do. How it works comes to mind when it is about it.
-    if (all && tools.length) L.push(["tools", `Yours to use: ${tools.slice(0, 6).map((x) => x.name).join("; ")}.`]);
-    for (const x of tools.filter((t) => [t.name, ...(t.when ?? [])].some((n) => named(n, `${about}\n${w?.place ?? ""}`))).slice(0, 2)) L.push([`known:tool:${nameKey(x.name)}`, toolWords(x)]);
-    const things = k.known.filter((x) => !x.how && named(x.name, about)).slice(0, 4);
+    const things = k.known.filter((x) => named(x.name, about)).slice(0, 4);
     for (const x of things) if (x.note || x.kind === "thing") L.push([`known:${x.kind}:${nameKey(x.name)}`, x.kind === "place" ? end(`You know ${knownWords(x)}`) : end(`There already is ${knownWords(x)}`)]);
   }
   const fresh = mine ? [...(s.news ?? []), ...(o.news ?? [])].filter((n, i, all) => !k.news.includes(n.id) && all.findIndex((x) => x.id === n.id) === i) : [];
@@ -344,11 +335,11 @@ export function brainBasics(agentId: string, cfg: Partial<BrainConfig>, now = Da
 /** Everything they could know when they stop and think about it: the details behind the few lines of a turn. */
 export function everydayDetails(agentId: string, cfg: Partial<BrainConfig>, now = Date.now()): string {
   if (!everydayOn(cfg, agentId)) return "";
-  const k = load(getDb(agentId)), s = k.world?.senses ?? {}, places = k.known.filter((x) => x.kind === "place"), things = k.known.filter((x) => x.kind === "thing" && !x.how), tools = k.known.filter((x) => x.how);
+  const k = load(getDb(agentId)), s = k.world?.senses ?? {}, places = k.known.filter((x) => x.kind === "place"), things = k.known.filter((x) => x.kind === "thing");
   const recent = (xs: Known[]) => [...xs].sort((a, b) => b.at - a.at).slice(0, 40).map(knownWords).join("; ");
   return [
     `It's ${clockWords(now)}.`, k.world?.place ? `You're ${placed(k.world.place)}${now - k.world.at > STALE ? `, or were ${durationWords(now - k.world.at)} ago` : ""}.` : "",
     feeling(agentId, cfg, s.feels ?? [], now), promises(agentId, cfg, 20, now), pocket(s), s.owns?.length ? `Yours: ${s.owns.join("; ")}.` : "", s.awake?.length ? `Awake: ${list(s.awake)}.` : "",
-    ...tools.map(toolWords), places.length ? `Places you know: ${recent(places)}.` : "", things.length ? `Things you know: ${recent(things)}.` : "",
+    places.length ? `Places you know: ${recent(places)}.` : "", things.length ? `Things you know: ${recent(things)}.` : "",
   ].filter(Boolean).join("\n");
 }

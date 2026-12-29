@@ -158,22 +158,6 @@ describe("what they just know", () => {
     expect(at(other, T0, { text: "Tripp says hi" })).toContain("he lent me his ladder");
   });
 
-  it("a tool of their own: they know they have it, and how it works when it is about it", () => {
-    const id = start(), loom = { kind: "thing", name: "the big loom", note: "It weaves by itself what you draw", how: ["go to my workshop", "use the loom"], when: ["weaving", "blanket"] };
-    expect(learn(id, on(), [loom, { kind: "place", name: "The Mill", how: ["no"] }], T0)).toBe(2);
-    const first = at(id, T0, { text: "Morning!" }); expect(first).toContain("Yours to use: the big loom."); expect(first).not.toContain("use the loom");
-    const line = "The big loom is yours to use. It weaves by itself what you draw. How you use it: go to my workshop, then use the loom.";
-    expect(at(id, T0 + MIN, { text: "I want to make a blanket" })).toContain(line);
-    expect(at(id, T0 + 2 * MIN, { text: "A blanket, in blue" })).not.toContain("loom"); // told in this conversation already
-    expect(at(id, T0 + 3 * MIN, { session: GROUP, private: false, text: "weaving?" })).not.toContain("loom");
-    expect(everydayDetails(id, on(), T0)).toContain(line);
-    learn(id, on(), Array.from({ length: 100 }, (_, i) => ({ name: `place ${i}` })), T0 + H); learn(id, on(), Array.from({ length: 100 }, (_, i) => ({ name: `spot ${i}` })), T0 + H); learn(id, on(), Array.from({ length: 100 }, (_, i) => ({ name: `nook ${i}` })), T0 + H);
-    expect(at(id, T0 + 5 * H, { text: "hm" })).toContain("Yours to use: the big loom.");
-    learn(id, on(), [{ ...loom, how: ["sit down at the loom"] }], T0 + 5 * H); expect(everydayDetails(id, on(), T0)).toContain("How you use it: sit down at the loom.");
-    expect(at(id, T0 + 9 * H, { world: { place: "in the weaving room" } })).toContain("How you use it: sit down at the loom."); // being there is enough
-    learn(id, on(), [{ kind: "thing", name: "Big Loom", gone: true }], T0 + 10 * H); expect(knownTo(id).some((x) => x.how)).toBe(false);
-    expect(at(id, T0 + 12 * H, { text: "weaving, then" })).not.toContain("loom");
-  });
   it("where others listen there is nothing about them", () => {
     const id = start();
     createCommitment(id, { title: "return the ladder", to: "Tripp", now: T0 });
