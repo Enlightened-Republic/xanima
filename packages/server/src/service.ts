@@ -14,7 +14,7 @@
 
 import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
-import { DEFAULT_CONFIG, drainEmbeddingQueue, fillMissingEmbeddings } from "xanima-core";
+import { DEFAULT_CONFIG, drainEmbeddingQueue, fillMissingEmbeddings, withPace } from "xanima-core";
 import type { BrainConfig } from "xanima-core";
 
 import { assertBindableHost, listenOnce, listenWithRetry } from "./bind.js";
@@ -22,9 +22,10 @@ import { BrainManager } from "./brains.js";
 import { AuditLog } from "./audit.js";
 import { TokenStore, type Principal } from "./tokens.js";
 import { createHandler } from "./http.js";
-import { LOOPBACK, brainsDir, backupsDir, type ServiceConfig } from "./config.js";
+import { LOOPBACK, brainsDir, backupsDir, expandHome, loadConfigFile, type ServiceConfig } from "./config.js";
 import { createLogger, type Logger } from "./log.js";
 import { SleepRunner, type SleepReport } from "./sleep.js";
+import { statSync } from "node:fs";
 import { makeOffsite, snapshotAndAudit, type BackupRun } from "./backup-job.js";
 import type { OffsiteBackup } from "./offsite.js";
 import { scheduleDaily, type DailyJob } from "./schedule.js";
@@ -34,6 +35,10 @@ import { ProvisionRateLimiter, assertSafeProvisionScopes } from "./provision.js"
 export interface ServiceOptions {
   log?: Logger;
   brainConfig?: Partial<BrainConfig>;
+  /** The config file. How often each agent wakes is read from it again when it changes, without a restart. Nothing else is. */
+  configFile?: string;
+  /** How often to look at that file. Default 15000. */
+  configEveryMs?: number;
 }
 
 export class BrainService {
@@ -54,7 +59,7 @@ export class BrainService {
   /** Resolves once every tailnet host is bound or its startup retry window ran out. */
   tailnetSettled: Promise<void> = Promise.resolve();
 
-  constructor(readonly cfg: ServiceConfig, opts: ServiceOptions = {}) {
+  constructor(readonly cfg: ServiceConfig, private readonly opts: ServiceOptions = {}) {
     // Policy check first: a bad host must fail before any file is touched.
     assertBindableHost(LOOPBACK);
     for (const h of cfg.tailnetHosts) assertBindableHost(h);
@@ -128,6 +133,7 @@ export class BrainService {
 
     this.tailnetSettled = Promise.all(this.cfg.tailnetHosts.map((h) => this.bindTailnet(h))).then(() => undefined);
 
+    if (this.opts.configFile) this.followPace(this.opts.configFile, this.opts.configEveryMs ?? 15_000);
     if (this.cfg.embedDrainIntervalMs > 0) {
       const t = setInterval(() => {
         for (const b of this.brains.openBrains()) {
@@ -204,6 +210,21 @@ export class BrainService {
     return this.sleep.runCycle({ force });
   }
 
+  private followPace(file: string, everyMs: number): void {
+    const stamp = () => { try { const s = statSync(expandHome(file)); return `${s.mtimeMs}/${s.size}`; } catch { return ""; } };
+    let was = stamp();
+    const t = setInterval(() => {
+      const now = stamp();
+      if (!now || now === was) return;
+      was = now;
+      try {
+        this.brainConfig.innerLife = withPace(this.brainConfig, loadConfigFile(file).brain as Partial<BrainConfig> | undefined).innerLife;
+        this.log.info("config file changed: read again how often agents wake (anything else needs a restart)");
+      } catch (e) { this.log.warn(`config file changed, but it can't be read, so nothing changes: ${String(e).slice(0, 200)}`); }
+    }, everyMs);
+    t.unref();
+    this.timers.push(t);
+  }
   async stop(): Promise<void> {
     this.abort.abort();
     for (const t of this.timers) clearInterval(t);

@@ -328,6 +328,22 @@ At most 200 things are kept, in `meta_kv` (`inner:tastes`), which a brain reset 
 
 Needs wake somebody when something is missing. Somebody content would then do nothing at all, so with a body in a world they are also asked what they feel like after `selfWake.idleMinutes` (default 90, a little different each time) of nothing going on, between 7 and 23 o'clock. When it's late it says so, and the first of a morning is "A new day". Letting it pass is fine and makes the next one wait twice as long. These count toward `dailyMax`. Without a world nothing changes.
 
+**A pace of their own.** `selfWake.perAgent` sets how often one agent wakes, by its id. Whoever isn't named keeps the settings for all:
+
+```json
+"selfWake": { "enabled": true, "unlimited": ["moss"], "perAgent": {
+  "moss": { "restMinutes": 15, "idleMinutes": 20, "overSeconds": 20, "talksPerHour": 1000, "sleeps": true },
+  "fern": { "contactOnly": true } } }
+```
+
+It takes `dailyMax`, `restMinutes`, `sameWantHours`, `quietMinutes`, `hangoutTurns`, `talksPerHour`, `idleMinutes`, `overSeconds`, `contactOnly` and `sleeps`. `overSeconds` (60) is the least time between two wakes because something they did is over. With `sleeps`, boredom and wants wait from 23 to 7 o'clock. With `contactOnly` only somebody reaching out wakes them (`contact`, or a word to them in a world), with no daily cap of its own.
+
+xanima-server reads these settings again when its config file changes, within 15 seconds. Everything else in the file needs a restart.
+
+In a simulated day with one pulse a minute: 12 wakes with the defaults, 48 for an agent like moss with a quiet day, about 200 when it is always on its way somewhere and each arrival wakes it.
+
+More than 240 wakes in an hour is a loop, and it waits. The same thing coming out the same way five times in half an hour isn't asked about again. `senses.feels` with "hungry", "thirsty", "exhausted" and the like wakes them once, and again after three hours at the earliest.
+
 ## What doing something does to them (with self-waking and a world)
 
 An act that worked is felt at once, without `brain_inner`. Each one closes a share of what is **missing** in a need, so the first good thing after a dull day does the most and nobody gets happier without end.
