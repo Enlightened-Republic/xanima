@@ -91,7 +91,7 @@ export interface SelfWakeConfig {
 }
 /** What can differ from agent to agent. */
 const PACE = ["dailyMax", "restMinutes", "sameWantHours", "quietMinutes", "hangoutTurns", "talksPerHour", "idleMinutes", "overSeconds", "contactOnly", "sleeps"] as const;
-export type Pace = { [K in (typeof PACE)[number]]?: SelfWakeConfig[K] };
+export type Pace = { [K in (typeof PACE)[number]]?: SelfWakeConfig[K] } & { /** How this one looks at its phone, mailbox or feed, instead of `contact.howToCheck`. Read by `contactConfig`. */ howToCheck?: { phone?: string; mail?: string; feed?: string } };
 export interface WorldConfig { /** Where the world answers. */ url: string; /** Name of the environment variable that holds its bearer token. */ tokenEnv?: string; /** A file with the token of one agent: `{agentId}` in it is that agent. */ tokenFile?: string }
 export type ResolvedSelfWake = Required<Omit<SelfWakeConfig, "agents" | "pulseSeconds" | "contact" | "world" | "perAgent">> & { agents: string[] | null };
 
@@ -232,7 +232,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     const unlimited = isUnlimited(c, agentId), capped = !unlimited && !c.contactOnly && (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${UNCOUNTED}) AND at > ?`).get(now - DAY) as { n: number }).n >= c.dailyMax;
     // With a body in a world, going on to the next thing is spread over the day. Otherwise it is used up by the afternoon, and they stand there until morning.
     const ahead = capped || (!!opts.world && !unlimited && usedToday(db, now) >= c.dailyMax * shareBy(now));
-    const limits = contactOn(cfg, agentId) ? contactConfig(cfg) : null, busy = opts.busyChats ?? [];
+    const limits = contactOn(cfg, agentId) ? contactConfig(cfg, agentId) : null, busy = opts.busyChats ?? [];
     // Unlimited agents talk as long as they like. Only the visitor limit stays, since strangers cause those wakes.
     const contact = limits && unlimited ? { ...limits, chatTextsPerHour: 0 } : limits;
     // Someone reaching out does not wait for the rest period, and has its own limits.

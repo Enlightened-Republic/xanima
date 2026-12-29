@@ -336,7 +336,7 @@ Needs wake somebody when something is missing. Somebody content would then do no
   "fern": { "contactOnly": true } } }
 ```
 
-It takes `dailyMax`, `restMinutes`, `sameWantHours`, `quietMinutes`, `hangoutTurns`, `talksPerHour`, `idleMinutes`, `overSeconds`, `contactOnly` and `sleeps`. `overSeconds` (60) is the least time between two wakes because something they did is over. With `sleeps`, boredom and wants wait from 23 to 7 o'clock. With `contactOnly` only somebody reaching out wakes them (`contact`, or a word to them in a world), with no daily cap of its own.
+It takes `dailyMax`, `restMinutes`, `sameWantHours`, `quietMinutes`, `hangoutTurns`, `talksPerHour`, `idleMinutes`, `overSeconds`, `contactOnly` and `sleeps`. `howToCheck: { phone, mail, feed }` there is how this one looks at theirs, instead of `contact.howToCheck`; an empty text is none. `overSeconds` (60) is the least time between two wakes because something they did is over. With `sleeps`, boredom and wants wait from 23 to 7 o'clock. With `contactOnly` only somebody reaching out wakes them (`contact`, or a word to them in a world), with no daily cap of its own.
 
 xanima-server reads these settings again when its config file changes, within 15 seconds. Everything else in the file needs a restart.
 

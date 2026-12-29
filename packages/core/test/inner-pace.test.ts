@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { innerTick } from "../src/inner-life.js";
 import { claimWake, finishWake, keepIntent, recordContact, selfWakeConfig, withPace, type Whereabouts } from "../src/inner-wake.js";
+import { contactConfig } from "../src/inner-contact.js";
 
 const MIN = 60_000, H = 60 * MIN, DAY0 = new Date(2026, 10, 2, 0, 0, 0).getTime();
 type Cfg = Parameters<typeof claimWake>[1];
@@ -51,6 +52,15 @@ describe("a pace of their own", () => {
     expect(n).toBe(5);
     let m = 0; for (let t = t0 + 50 * H; t < t0 + 51 * H - 1; t += 5000) { const w = claimWake(id, cfg, t, { world: { place: "the pond", heard: [{ id: `s${t}`, says: "hi", from: "Ann" }] } as Whereabouts }).wake; if (w) { m++; finishWake(id, cfg, w.id, { ok: true, text: "hi" }, t + 100); } }
     expect(m).toBe(240);
+  });
+  it("each reads only how they themselves look at their phone", () => {
+    const base = { contact: { enabled: true, howToCheck: { phone: "Use your phone.", feed: "Look at the feed." } }, perAgent: { Moss: { howToCheck: { phone: "Run `moss-phone`." } }, fern: { howToCheck: { phone: "" } } } };
+    const says = (id: string, cfg: never) => { innerTick(id, cfg, DAY0 + 12 * H); recordContact(id, cfg, { kind: "text", from: "citizen", chat: "c", count: 1 }, DAY0 + 12 * H); return claimWake(id, cfg, DAY0 + 12 * H + 1000).wake!.prompt; };
+    expect(contactConfig(on(base) as never, "moss").howToCheck).toEqual({ phone: "Run `moss-phone`.", mail: "", feed: "Look at the feed." });
+    expect(contactConfig(on(base) as never, "fern").howToCheck.phone).toBe(""); expect(contactConfig(on(base) as never, "bo").howToCheck.phone).toBe("Use your phone.");
+    const [a, b] = [fresh(), fresh()], cfg = on({ ...base, perAgent: { [a]: { howToCheck: { phone: "Run `moss-phone`." } }, [b]: { howToCheck: { phone: "" } } } }) as never;
+    expect(says(a, cfg)).toContain("Run `moss-phone`."); expect(says(b, cfg)).not.toMatch(/moss-phone|Use your phone/); expect(says(fresh(), cfg)).toContain("Use your phone.");
+    expect(contactConfig(withPace(on({ contact: base.contact }) as never, on(base) as never) as never, "moss").howToCheck.phone).toBe("Run `moss-phone`."); // read again without a restart
   });
   it("a new pace from the file changes nothing else", () => {
     const cfg = on({ dailyMax: 9, agents: ["moss"] }), n = withPace(cfg as never, on({ enabled: false, agents: [], perAgent: { moss: FREE }, unlimited: ["moss"] }) as never) as never;

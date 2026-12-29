@@ -54,15 +54,17 @@ export interface ContactAlert { kind: ContactKind; from: ContactFrom; /** Which 
 const num = (v: unknown, d: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : d);
 const words = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
-export function contactConfig(cfg: Partial<BrainConfig> | undefined): ResolvedContact {
+/** With an agent, its own way to look where it has one (`selfWake.perAgent`). An empty one is none: another agent's command is no use to it. */
+export function contactConfig(cfg: Partial<BrainConfig> | undefined, agentId?: string): ResolvedContact {
   const inner = (cfg as { innerLife?: boolean | InnerLifeConfig } | undefined)?.innerLife;
   const sw = inner && typeof inner === "object" ? inner.selfWake : undefined;
   const raw = sw && typeof sw === "object" ? sw.contact : undefined;
-  const o: ContactConfig = raw && typeof raw === "object" ? raw : {};
+  const o: ContactConfig = raw && typeof raw === "object" ? raw : {}, id = agentId?.trim().toLowerCase(), per = id && sw && typeof sw === "object" && sw.perAgent && typeof sw.perAgent === "object" ? Object.entries(sw.perAgent).find(([a]) => a.trim().toLowerCase() === id)?.[1]?.howToCheck : undefined;
+  const look = (k: "phone" | "mail" | "feed") => words(typeof per?.[k] === "string" ? per[k] : o.howToCheck?.[k], 300);
   return {
     enabled: raw === true || o.enabled === true,
     ownerName: words(o.ownerName, 40) || "your owner",
-    howToCheck: { phone: words(o.howToCheck?.phone, 300), mail: words(o.howToCheck?.mail, 300), feed: words(o.howToCheck?.feed, 300) },
+    howToCheck: { phone: look("phone"), mail: look("mail"), feed: look("feed") },
     visitorWakesPerDay: Math.floor(num(o.visitorWakesPerDay, 3, 1000)),
     chatTextsPerHour: Math.floor(num(o.chatTextsPerHour, 20, 10_000)),
     lettersPerHour: Math.floor(num(o.lettersPerHour, 20, 10_000)),
