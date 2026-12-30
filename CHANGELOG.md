@@ -24,6 +24,7 @@ All notable changes to the Sharpwave TypeScript MCP server.
 - Said while a turn of theirs is already running, they hear it there: `brain_wake hear` (`hearMeanwhile`) returns the new words once, and they are not woken for them again.
 - A world that starts anew and gives out its ids from 1 again is still heard: an id is known together with who said what, and is forgotten once the world no longer lists it.
 - `innerLife.selfWake.talksPerHour` (default 40) is their limit. They don't count toward `dailyMax`.
+- Two that keep answering each other slow down after 40 times back and forth, also in `unlimited`: a pause of 30 s, twice as long each time, up to 15 minutes. The words wait. `owner: true` in `heard` never waits.
 - Module `inner-heard.ts`, see docs/INNER-LIFE.md. Tests: `packages/core/test/inner-heard.test.ts`.
 
 ### News from a visitor says so (no schema change)
