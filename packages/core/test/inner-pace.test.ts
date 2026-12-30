@@ -50,7 +50,7 @@ describe("a pace of their own", () => {
     finishWake(id, cfg, (claimWake(id, cfg, t0 + 31 * MIN, world(["hungry"])).wake ?? { id: "" }).id, { ok: true, text: "x" }, t0 + 31 * MIN);
     for (let t = t0 + 32 * MIN; t < t0 + 42 * MIN; t += 10_000) { keepIntent(id, cfg, { id: `x${t}`, acts: ["open the gate"], at: 0, end: { id: `x${t}`, ok: false, why: "locked" } }); const w = claimWake(id, cfg, t, world()).wake; if (w?.key.startsWith("world-done")) n++; if (w) finishWake(id, cfg, w.id, { ok: true, text: "again" }, t + 1000); }
     expect(n).toBe(5);
-    let m = 0; for (let t = t0 + 50 * H; t < t0 + 51 * H - 1; t += 5000) { const w = claimWake(id, cfg, t, { world: { place: "the pond", heard: [{ id: `s${t}`, says: "hi", from: "Ann" }] } as Whereabouts }).wake; if (w) { m++; finishWake(id, cfg, w.id, { ok: true, text: "hi" }, t + 100); } }
+    let m = 0; for (let t = t0 + 50 * H; t < t0 + 51 * H - 1; t += 5000) { const w = claimWake(id, cfg, t, { world: { place: "the pond", heard: [{ id: `s${t}`, says: "hi", from: "Ann", owner: true }] } as Whereabouts }).wake; if (w) { m++; finishWake(id, cfg, w.id, { ok: true, text: "hi" }, t + 100); } }
     expect(m).toBe(240);
   });
   it("each reads only how they themselves look at their phone", () => {
