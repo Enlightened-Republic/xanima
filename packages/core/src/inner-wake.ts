@@ -247,7 +247,7 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     }
     // Someone speaks to them: that can't wait, and has its own limit.
     if (world) forgetSaid(db, world.heard);
-    const said = pickSaidTo(db, world?.heard, c.talksPerHour, unlimited, now);
+    const said = world && pickSaidTo(db, world.heard, c.talksPerHour, unlimited, now);
     if (said) {
       for (const s of said.said) if (s.from && s.fromId && sameSpeaker(db, world?.senses?.town, s)) { if (noticeTalkDb(db, cfg, { who: s.from, they: s.says, id: s.id }, now)) companyDb(db, s.from, modsOf(db, cfg, agentId), now); }
       const session = together ? outNow(db) : null;
@@ -538,7 +538,7 @@ export function hearMeanwhile(agentId: string, cfg: Partial<BrainConfig>, world:
   if (!selfWakeOn(cfg, agentId) || !world?.heard?.length) return "";
   const db = getDb(agentId);
   return db.transaction(() => {
-    const h = hearNow(db, world.heard);
+    const h = hearNow(db, world.heard, now);
     for (const s of h?.said ?? []) if (s.from && s.fromId && sameSpeaker(db, world.senses?.town, s)) { if (noticeTalkDb(db, cfg, { who: s.from, they: s.says, id: s.id }, now)) companyDb(db, s.from, modsOf(db, cfg, agentId), now); }
     return h?.text ?? "";
   }).immediate();
