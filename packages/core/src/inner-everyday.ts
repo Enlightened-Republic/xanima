@@ -21,6 +21,7 @@
 import type Database from "better-sqlite3";
 import { getDb } from "./db.js";
 import { contactConfig, describeWaiting, waitingContacts } from "./inner-contact.js";
+import { phoneWords, readPhone, readSleep, restFromBody, sleepWords, type Phone, type Sleep } from "./inner-body.js";
 import { bondsIn, durationWords, listBonds, type BondView } from "./inner-continuity.js";
 import { innerHasTables, innerLifeEnabled, innerSnapshot, innerTickDb, type InnerLifeConfig, type InnerSnapshot, type Need } from "./inner-life.js";
 import { heardBack, seenOn, seenWords, type Answer } from "./inner-seen.js";
@@ -63,6 +64,10 @@ export interface Senses {
   near?: Array<{ name?: string; doing?: string }>;
   /** Who of the people they know is awake. */
   awake?: string[];
+  /** How long they have been up, and whether they sleep (inner-body.ts). Not under `awake`: that is who else is up. */
+  sleep?: Sleep;
+  /** Their phone there: silenced, until when, and how much waits. */
+  phone?: Phone;
   /** How the body is, in words: "hungry", "cold". */
   feels?: string[];
   holding?: string[];
@@ -97,6 +102,9 @@ export function readSenses(v: unknown): Senses | undefined {
     return what && Number.isSafeInteger(n) && (n as number) > 0 ? [{ ...(id ? { id } : {}), ...(re ? { re } : {}), what, n: n as number, ...(from ? { from } : {}), ...(fromId && !visitor ? { fromId } : {}), ...(visitor ? { visitor } : {}), ...(says ? { says } : {}) }] : [];
   }));
   put("news", objects(o["news"], 10).map((n) => { const says = text(n["says"], 120), from = text(n["from"], 40), visitor = n["visitor"] === true, fromId = visitor ? "" : text(n["fromId"], 100), kind = NEWS_KINDS.find((x) => x === n["kind"]), re = text(n["re"], 100), many = n["n"]; return { id: text(n["id"], 100), what: text(n["what"], 160), ...(says ? { says } : {}), ...(from ? { from } : {}), ...(fromId ? { fromId } : {}), ...(visitor ? { visitor } : {}), ...(kind ? { kind } : {}), ...(re ? { re } : {}), ...(Number.isSafeInteger(many) && (many as number) > 0 ? { n: many as number } : {}) }; }).filter((n) => n.id && n.what));
+  const sleep = readSleep(o["sleep"]), phone = readPhone(o["phone"]);
+  if (sleep) s.sleep = sleep;
+  if (phone) s.phone = phone;
   return Object.keys(s).length ? s : undefined;
 }
 
@@ -244,7 +252,7 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
   const db = getDb(agentId);
   if (!innerHasTables(db)) return "";
   innerTickDb(db, cfg, now, agentId);
-  if (o.world) noticeWorld(db, o.world, now);
+  if (o.world) { restFromBody(db, o.world.senses?.sleep, now); noticeWorld(db, o.world, now); }
   const k = load(db);
   hear(k, agentId, cfg, o.world?.senses ?? {}, o.news, now);
   if (seenOn(cfg, agentId)) {
@@ -279,6 +287,8 @@ export function buildEveryday(agentId: string, cfg: Partial<BrainConfig>, o: Eve
     }
     if (seenOn(cfg, agentId)) L.push(["seen", seenWords(db, cfg, agentId, now)]);
     L.push(["feels", s.feels?.length ? `You're ${list(s.feels)}.` : ""]); // the rest of how they feel is in the header (innerWords)
+    L.push(["sleep", sleepWords(s.sleep)]);
+    L.push(["phone", phoneWords(s.phone)]);
     L.push(["promises", promises(agentId, cfg, 3, now)]);
     // What the world says about unread things has the words in it. Without that, what the phone, the mail and the feed were seen to hold.
     const seen = !s.waiting && contactConfig(cfg).enabled ? waitingContacts(db) : [];

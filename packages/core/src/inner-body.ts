@@ -1,0 +1,67 @@
+/**
+ * Sleep and a silent phone, as the world says them (`senses.sleep`, `senses.phone`).
+ *
+ * Somebody who is asleep is left alone: nothing of their own accord wakes them, and neither does
+ * what can wait. Whoever turns to them does (words, a knock, an alarm), and so does a text while
+ * their phone isn't silent. How long they have been up is how tired they are, so they can be up
+ * at any hour once they have slept, and no clock decides for them.
+ *
+ * What was said last is kept, so an hour without the world doesn't wake a sleeper.
+ */
+import type Database from "better-sqlite3";
+import type { Whereabouts } from "./inner-wake.js";
+import { adjustNeedDb } from "./inner-life.js";
+
+export interface Sleep { /** Hours since they last slept enough. */ hours?: number; sleepy?: boolean; asleep?: boolean; /** Until this sleep is over. */ minutesLeft?: number }
+export interface Phone { silent?: boolean; /** In words, "7 am". */ until?: string; /** Texts that wait. Only a count: it wakes nobody. */ unread?: number }
+
+const MIN = 60_000, HOUR = 60 * MIN, KEY = "inner:body";
+/** Without a word from the world, this is how long the last one counts. No night is longer. */
+const KEEPS = 9 * HOUR;
+/** A day: after this many hours up they are tired, and after `WORN` there is nothing left. */
+const DAY_UP = 16, WORN = 22;
+
+const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const num = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(v, max) : undefined);
+/** From outside: only what is known, each part checked. */
+export function readSleep(v: unknown): Sleep | undefined {
+  const o = obj(v), hours = num(o?.["hours"], 1000), left = num(o?.["minutesLeft"], 24 * 60);
+  if (!o || (hours === undefined && typeof o["asleep"] !== "boolean" && typeof o["sleepy"] !== "boolean")) return undefined;
+  return { ...(hours !== undefined ? { hours } : {}), ...(o["sleepy"] === true ? { sleepy: true } : {}), ...(o["asleep"] === true ? { asleep: true } : {}), ...(left !== undefined ? { minutesLeft: left } : {}) };
+}
+export function readPhone(v: unknown): Phone | undefined {
+  const o = obj(v);
+  if (!o) return undefined;
+  const until = typeof o["until"] === "string" ? o["until"].replace(/[\s\u0000-\u001f]+/g, " ").trim().slice(0, 40) : "", unread = num(o["unread"], 9999);
+  const p: Phone = { ...(o["silent"] === true ? { silent: true } : {}), ...(until ? { until } : {}), ...(unread ? { unread: Math.floor(unread) } : {}) };
+  return Object.keys(p).length ? p : undefined;
+}
+
+export interface BodyNow { asleep: boolean; silent: boolean; /** The world says how they sleep, so the clock has no say. */ told: boolean; sleep?: Sleep }
+/** How they are now. With `world`, what it says counts and is kept. Without, what it said last, for one night at most. */
+export function bodyNow(db: Database.Database, world: Whereabouts | undefined, now: number): BodyNow {
+  const row = db.prepare("SELECT value FROM meta_kv WHERE key = ?").get(KEY) as { value: string } | undefined;
+  if (!world) {
+    let k: { at?: number; ends?: number; asleep?: boolean; silent?: boolean; told?: boolean } | null = null;
+    try { k = row ? JSON.parse(row.value) : null; } catch { /* as if nothing had been said */ }
+    if (!k || typeof k.at !== "number" || now - k.at >= KEEPS || now < k.at) return { asleep: false, silent: false, told: false };
+    return { asleep: k.asleep === true && now < (k.ends ?? Infinity), silent: k.silent === true, told: k.told === true };
+  }
+  const sleep = world.senses?.sleep, silent = world.senses?.phone?.silent === true, asleep = sleep?.asleep === true;
+  if (!sleep && !silent) { if (row) db.prepare("DELETE FROM meta_kv WHERE key = ?").run(KEY); }
+  else db.prepare("INSERT OR REPLACE INTO meta_kv (key, value) VALUES (?, ?)").run(KEY, JSON.stringify({ at: now, told: !!sleep, asleep, silent, ...(asleep && sleep?.minutesLeft !== undefined ? { ends: now + sleep.minutesLeft * MIN } : {}) }));
+  return { asleep, silent, told: !!sleep, ...(sleep ? { sleep } : {}) };
+}
+
+/** Rest by the hours they have been up: 1 after a night, a half at the end of the day, 0 when worn out. */
+export const restAfter = (hours: number): number => (hours <= DAY_UP ? 1 - 0.5 * (hours / DAY_UP) : Math.max(0, 0.5 * (1 - (hours - DAY_UP) / (WORN - DAY_UP))));
+/** The body knows best how tired they are. Call it after a tick, which counts turns. */
+export function restFromBody(db: Database.Database, sleep: Sleep | undefined, now: number): void {
+  if (sleep?.hours === undefined || sleep.asleep) return;
+  const had = (db.prepare("SELECT level FROM inner_needs WHERE need = 'rest'").get() as { level: number } | undefined)?.level, is = restAfter(sleep.hours);
+  if (had !== undefined && Math.abs(had - is) > 0.02) adjustNeedDb(db, "rest", is - had, now);
+}
+
+/** What they know of it in a turn. */
+export const sleepWords = (s: Sleep | undefined): string => (s?.sleepy && !s.asleep ? `${s.hours !== undefined ? `You've been up for ${Math.round(s.hours)} hours and you're sleepy.` : "You're sleepy."}` : "");
+export const phoneWords = (p: Phone | undefined): string => (p?.silent ? `Your phone is silenced${p.until ? ` until ${p.until.replace(/[.\s]+$/, "")}` : ""}.${p.unread ? ` ${p.unread === 1 ? "A text waits" : `${p.unread} texts wait`} on it.` : ""}` : "");

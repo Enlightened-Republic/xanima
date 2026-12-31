@@ -39,6 +39,7 @@ import { HEARD_KEY, forgetSaid, hearNow, pickSaidTo, readSaidTo, unheard, type S
 import { livedDb, tastesOn } from "./inner-tastes.js";
 import { movesDb, keepMoveDb, dropMoveDb, usedMoveDb, type Move, type MoveStep } from "./inner-moves.js";
 import { inFrontDb, keepSightDb, lookForDb, seeDb, sightsDb, SIGHT_H, SIGHT_W, type Glimpse, type SeeOptions, type Sight, type SightInput, type View, type Found } from "./inner-sight.js";
+import { bodyNow, restFromBody, sleepWords } from "./inner-body.js";
 import { brainBasics, buildEveryday, everydayOn, learn, noticeWorld, readSenses, sameSpeaker, type Senses } from "./inner-everyday.js";
 import { readVerb } from "./inner-verbs.js";
 import { changeHabitsDb, habitKey, habitsDb, practise, strength, usedTool, type Habits, type Practice } from "./inner-habits.js";
@@ -82,7 +83,7 @@ export interface SelfWakeConfig {
   overSeconds?: number;
   /** Only somebody reaching out wakes them: a text, a letter, an @, a word to them in a world. No boredom, wants, plans or notes, and no daily cap, since the limits of `contact` hold. Default false. */
   contactOnly?: boolean;
-  /** Nothing of their own accord gets them up between eleven at night and seven in the morning. Somebody who turns to them does, and what they set out to do. Default false. */
+  /** Nothing of their own accord gets them up between eleven at night and seven in the morning. Somebody who turns to them does, and what they set out to do. Only where the world doesn't say how they sleep (`senses.sleep`). Default false. */
   sleeps?: boolean;
   /** The same settings for one agent, by its id. What isn't named there is as above. */
   perAgent?: Record<string, Pace>;
@@ -178,7 +179,7 @@ const LOST_MS = 30 * MIN;
 
 // ─── claim ───────────────────────────────────────────────────────────────────
 
-export type WakeSkip = "off" | "paused" | "already_awake" | "resting" | "daily_cap" | "in_conversation" | "in_the_middle" | "nothing_strong_enough" | "asleep" | "contact_only" | "too_many";
+export type WakeSkip = "off" | "paused" | "already_awake" | "resting" | "daily_cap" | "in_conversation" | "in_the_middle" | "nothing_strong_enough" | "asleep" | "sleepy" | "contact_only" | "too_many";
 export interface WakeOrder { /** The host's picture that belongs to it: show them the picture itself. */ picture?: string; id: string; kind: WakeKind; key: string; reason: string; urge: number; line: number; prompt: string; /** Group chats and hangouts this wake is about to answer. While it runs, pass them as `busyChats` for the others in them. */ chats: string[]; /** The conversation it belongs in, when it is not the agent's own. */ session?: string }
 /** Where this agent's body is, as the world says. `place` is "" on the way somewhere. */
 export interface Whereabouts {
@@ -231,17 +232,19 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     if ((db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE at > ?").get(now - HOUR) as { n: number }).n >= WAKES_PER_HOUR) return no("too_many");
     const unlimited = isUnlimited(c, agentId), capped = !unlimited && !c.contactOnly && (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${UNCOUNTED}) AND at > ?`).get(now - DAY) as { n: number }).n >= c.dailyMax;
     // With a body in a world, going on to the next thing is spread over the day. Otherwise it is used up by the afternoon, and they stand there until morning.
-    const ahead = capped || (!!opts.world && !unlimited && usedToday(db, now) >= c.dailyMax * shareBy(now));
+    // Somebody who slept until noon has their day from noon on.
+    const up = opts.world?.senses?.sleep?.hours;
+    const ahead = capped || (!!opts.world && !unlimited && (up === undefined ? usedToday(db, now) >= c.dailyMax * shareBy(now) : usedSince(db, now - up * HOUR) >= c.dailyMax * (0.25 + 0.75 * Math.min(1, up / 16))));
     const limits = contactOn(cfg, agentId) ? contactConfig(cfg, agentId) : null, busy = opts.busyChats ?? [];
     // Unlimited agents talk as long as they like. Only the visitor limit stays, since strangers cause those wakes.
-    const contact = limits && unlimited ? { ...limits, chatTextsPerHour: 0 } : limits;
+    const contact = limits && unlimited ? { ...limits, chatTextsPerHour: 0 } : limits, body = bodyNow(db, opts.world, now);
     // Someone reaching out does not wait for the rest period, and has its own limits.
-    const also = contact ? () => alsoWaiting(db, contact, busy) : () => ({ text: "", chats: [] as string[] });
+    const also = contact ? () => alsoWaiting(db, contact, busy, body) : () => ({ text: "", chats: [] as string[] });
     const start = (pick: Pick): WakeClaim => { const a = also(); return { wake: record(db, { ...pick, prompt: a.text ? pick.prompt.replace(CLOSE, `${a.text} ${CLOSE}`) : pick.prompt, chats: a.chats }, now, opts.host) }; };
     const world = opts.world, together = c.together ? { now, capped, busy, maxTurns: unlimited ? MAX_TURNS_UNLIMITED : c.hangoutTurns, ...(world ? { world } : {}) } : null;
     // Cut off in the middle of something: that comes before anything new. With company, it waits for that conversation.
     const half = world?.unfinished;
-    if (half && !capped && !c.contactOnly && !(together && withCompany(db, world))) {
+    if (half && !capped && !c.contactOnly && !body.asleep && !(together && withCompany(db, world))) {
       const wake = halfDone(db, half, now);
       if (wake) return { wake: record(db, wake, now, opts.host) };
     }
@@ -255,11 +258,12 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     }
     // What they set themselves comes next, at the moment they asked for.
     const enough = (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE kind = 'note' AND at > ?").get(now - HOUR) as { n: number }).n >= NOTE_WAKES_PER_HOUR;
-    const own = capped || enough || c.contactOnly ? null : dueNote(db, now);
+    const own = capped || enough || c.contactOnly || body.asleep ? null : dueNote(db, now);
     if (own) return start(own);
-    const call = contact && pickContact(db, contact, now, capped, busy);
+    const call = contact && pickContact(db, contact, now, capped, busy, body);
     if (call) return { wake: record(db, call, now, opts.host) };
     if (c.contactOnly) return no("contact_only");
+    if (body.asleep) return no("asleep"); // all of this keeps until they are up
     const meet = together && pickTogether(db, agentId, cfg, together);
     if (meet) { const wake = record(db, meet.pick, now, opts.host); meet.after(wake.id); return { wake }; }
     const over = ahead || world?.moving ? null : cameToItsEnd(db, world, together ? outNow(db) : null, c.overSeconds * 1000, now);
@@ -273,6 +277,10 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     // The body asks for something: once, as long as it goes on.
     const needs = world?.senses?.feels?.find((f) => BODY.test(f));
     if (needs && !ahead && !db.prepare("SELECT 1 FROM inner_wakes WHERE key = ? AND at > ?").get(`world-body:${needs.toLowerCase()}`, now - BODY_AGAIN)) return start({ kind: "world", key: `world-body:${needs.toLowerCase()}`, reason: `feels ${oneLine(needs, 60)}`, urge: 1, line: 0, prompt: `You're ${oneLine(needs, 60)}. What do you want to do about it, if anything? ${CLOSE}` });
+    // Sleepy: they are asked whether they go to bed, and again after a while. Being bored is no reason to get up to something then.
+    const sleepy = !!body.sleep?.sleepy;
+    if (sleepy && !needs && !ahead && !world?.moving && !(together && withCompany(db, world)) && !db.prepare("SELECT 1 FROM inner_wakes WHERE key = 'world-body:sleepy' AND at > ?").get(now - SLEEPY_AGAIN))
+      return start({ kind: "world", key: "world-body:sleepy", reason: "sleepy", urge: 1, line: 0, prompt: `${sleepWords(body.sleep)} Do you want to go to bed, or is there something you'd rather stay up for? ${CLOSE}` });
     if (world?.busy) return no("in_the_middle"); // nobody gets off a bus because they feel like something else
     const last = db.prepare("SELECT at, ended_at FROM inner_wakes ORDER BY at DESC, rowid DESC LIMIT 1").get() as { at: number; ended_at: number | null } | undefined;
     if (last && now - (last.ended_at ?? last.at) < c.restMinutes * MIN) return no("resting");
@@ -281,14 +289,17 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
     const talk = (db.prepare("SELECT MAX(created_at) AS at FROM episodes WHERE role IN ('user', 'assistant') AND created_at <= ?").get(now) as { at: number | null }).at;
     if (talk !== null && now - talk < c.quietMinutes * MIN) return no("in_conversation");
 
+    if (sleepy) return no("sleepy");
+    // Where the world says how they sleep, the clock has no say.
     const hour = new Date(now).getHours();
-    if (c.sleeps && (hour < UP_FROM || hour >= UP_TO)) return no("asleep");
+    if (!body.told && c.sleeps && (hour < UP_FROM || hour >= UP_TO)) return no("asleep");
     innerTickDb(db, cfg, now, agentId);
+    restFromBody(db, body.sleep, now);
     const s = innerSnapshot(agentId, cfg, now);
     if (!s) return no("off");
     const pick = strongest(db, agentId, cfg, c, s, last?.at ?? 0, now);
     if (pick) return start(pick);
-    const next = c.idleMinutes && world && !world.moving && !ahead ? whatNow(db, agentId, world, c.idleMinutes, Math.max(talk ?? 0, last?.ended_at ?? last?.at ?? 0) || (db.prepare("SELECT created_at AS at FROM inner_state").get() as { at: number }).at, now) : null;
+    const next = c.idleMinutes && world && !world.moving && !ahead ? whatNow(db, agentId, world, c.idleMinutes, Math.max(talk ?? 0, last?.ended_at ?? last?.at ?? 0) || (db.prepare("SELECT created_at AS at FROM inner_state").get() as { at: number }).at, now, body.told) : null;
     return next ? start(next) : no("nothing_strong_enough");
   }).immediate();
   const out = c.together ? outCount(db) : 0;
@@ -303,8 +314,9 @@ const shareBy = (now: number): number => { const d = new Date(now); return 0.25 
 /** Their day begins at four in the morning. */
 function usedToday(db: Database.Database, now: number): number {
   const d = new Date(now); if (d.getHours() < 4) d.setDate(d.getDate() - 1);
-  return (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${UNCOUNTED}) AND at >= ?`).get(d.setHours(4, 0, 0, 0)) as { n: number }).n;
+  return usedSince(db, d.setHours(4, 0, 0, 0));
 }
+const usedSince = (db: Database.Database, from: number): number => (db.prepare(`SELECT COUNT(*) AS n FROM inner_wakes WHERE NOT (${UNCOUNTED}) AND at >= ?`).get(from) as { n: number }).n;
 const hostKey = (h: { id: string; run: string }) => `${h.id}/${h.run}`;
 const likeText = (s: string) => s.replace(/[!%_]/g, "!$&");
 function record(db: Database.Database, w: Omit<WakeOrder, "id">, now: number, host?: ClaimOptions["host"]): WakeOrder {
@@ -344,7 +356,7 @@ function cameToItsEnd(db: Database.Database, world: Whereabouts | undefined, out
   return { kind: "world", key, reason: oneLine(what, 200), urge: 1, line: 0, prompt: `${what} ${out ? "" : "Nobody asked you for anything. "}What now? You can go on with what you had in mind, do something else, or let it be. If you let it pass, say so.`, chats: [], ...(out ? { session: sessionOf(out) } : {}) };
 }
 /** What a body wants seen to, and the least time before it asks again. */
-const BODY = /\b(?:hungry|starving|thirsty|freezing|exhausted|ill|sick)\b/i, BODY_AGAIN = 3 * HOUR;
+const BODY = /\b(?:hungry|starving|thirsty|freezing|exhausted|ill|sick)\b/i, BODY_AGAIN = 3 * HOUR, SLEEPY_AGAIN = HOUR;
 /** The hours in which somebody with nothing going on gets up to something. */
 const UP_FROM = 7, UP_TO = 23, LATE = 21;
 /**
@@ -352,9 +364,9 @@ const UP_FROM = 7, UP_TO = 23, LATE = 21;
  * six hours because they are content: after a while they do the next thing, or go home when it's late.
  * Letting it pass makes the next one wait twice as long.
  */
-function whatNow(db: Database.Database, agentId: string, world: Whereabouts, minutes: number, since: number, now: number): Pick | null {
+function whatNow(db: Database.Database, agentId: string, world: Whereabouts, minutes: number, since: number, now: number, anyHour: boolean): Pick | null {
   const hour = new Date(now).getHours();
-  if (!since || hour < UP_FROM || hour >= UP_TO) return null;
+  if (!since || (!anyHour && (hour < UP_FROM || hour >= UP_TO))) return null;
   const was = db.prepare("SELECT status FROM inner_wakes WHERE key LIKE 'world-idle:%' ORDER BY at DESC, rowid DESC LIMIT 1").get() as { status: string } | undefined;
   const steady = createHash("sha256").update(`${agentId}\n${since}`).digest().readUInt32BE(0) / 0xffffffff; // not everybody at the same minute
   if (now - since < minutes * MIN * (was?.status === "passed" ? 2 : 1) * (0.8 + 0.4 * steady)) return null;
