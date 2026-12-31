@@ -91,6 +91,11 @@ describe("a silent phone", () => {
 });
 
 describe("from outside", () => {
+  it("the hours they picked for themselves are theirs to know", () => {
+    const c = cfg(), now = local(12), id = some(c, now), say = (sleep: object) => buildEveryday(id, c, { session: "s", private: true, world: world({ sleep }) }, now);
+    expect(say({ hours: 3, bedtime: "1 AM", wakes: "9:30 AM" })).toContain("You picked 1 AM to 9:30 AM for your sleep.");
+    expect(say({ hours: 3, wakes: 9 })).not.toContain("You picked");
+  });
   it("who is awake stays a list of names, and nonsense counts for nothing", () => {
     expect(world({ awake: ["Fern"], sleep: { hours: 3 } }).senses).toMatchObject({ awake: ["Fern"], sleep: { hours: 3 } });
     for (const x of [7, "yes", [], {}, { hours: "9" }, { hours: -1 }, { asleep: "true" }]) expect(world({ weather: "rain", sleep: x }).senses?.sleep).toBeUndefined();

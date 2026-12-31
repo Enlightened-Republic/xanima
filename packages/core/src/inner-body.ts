@@ -12,7 +12,7 @@ import type Database from "better-sqlite3";
 import type { Whereabouts } from "./inner-wake.js";
 import { adjustNeedDb } from "./inner-life.js";
 
-export interface Sleep { /** Hours since they last slept enough. */ hours?: number; sleepy?: boolean; asleep?: boolean; /** Until this sleep is over. */ minutesLeft?: number }
+export interface Sleep { /** Hours since they last slept enough. */ hours?: number; sleepy?: boolean; asleep?: boolean; /** Until this sleep is over. */ minutesLeft?: number; /** The hours they picked for themselves, in words: "1 AM". */ bedtime?: string; wakes?: string }
 export interface Phone { silent?: boolean; /** In words, "7 am". */ until?: string; /** Texts that wait. Only a count: it wakes nobody. */ unread?: number }
 
 const MIN = 60_000, HOUR = 60 * MIN, KEY = "inner:body";
@@ -23,16 +23,18 @@ const DAY_UP = 16, WORN = 22;
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const num = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(v, max) : undefined);
+const word = (v: unknown) => (typeof v === "string" ? v.replace(/[\s\u0000-\u001f]+/g, " ").trim().slice(0, 40).replace(/[.\s]+$/, "") : "");
 /** From outside: only what is known, each part checked. */
 export function readSleep(v: unknown): Sleep | undefined {
   const o = obj(v), hours = num(o?.["hours"], 1000), left = num(o?.["minutesLeft"], 24 * 60);
   if (!o || (hours === undefined && typeof o["asleep"] !== "boolean" && typeof o["sleepy"] !== "boolean")) return undefined;
-  return { ...(hours !== undefined ? { hours } : {}), ...(o["sleepy"] === true ? { sleepy: true } : {}), ...(o["asleep"] === true ? { asleep: true } : {}), ...(left !== undefined ? { minutesLeft: left } : {}) };
+  const bedtime = word(o["bedtime"]), wakes = word(o["wakes"]);
+  return { ...(bedtime ? { bedtime } : {}), ...(wakes ? { wakes } : {}), ...(hours !== undefined ? { hours } : {}), ...(o["sleepy"] === true ? { sleepy: true } : {}), ...(o["asleep"] === true ? { asleep: true } : {}), ...(left !== undefined ? { minutesLeft: left } : {}) };
 }
 export function readPhone(v: unknown): Phone | undefined {
   const o = obj(v);
   if (!o) return undefined;
-  const until = typeof o["until"] === "string" ? o["until"].replace(/[\s\u0000-\u001f]+/g, " ").trim().slice(0, 40) : "", unread = num(o["unread"], 9999);
+  const until = word(o["until"]), unread = num(o["unread"], 9999);
   const p: Phone = { ...(o["silent"] === true ? { silent: true } : {}), ...(until ? { until } : {}), ...(unread ? { unread: Math.floor(unread) } : {}) };
   return Object.keys(p).length ? p : undefined;
 }
@@ -63,5 +65,8 @@ export function restFromBody(db: Database.Database, sleep: Sleep | undefined, no
 }
 
 /** What they know of it in a turn. */
-export const sleepWords = (s: Sleep | undefined): string => (s?.sleepy && !s.asleep ? `${s.hours !== undefined ? `You've been up for ${Math.round(s.hours)} hours and you're sleepy.` : "You're sleepy."}` : "");
-export const phoneWords = (p: Phone | undefined): string => (p?.silent ? `Your phone is silenced${p.until ? ` until ${p.until.replace(/[.\s]+$/, "")}` : ""}.${p.unread ? ` ${p.unread === 1 ? "A text waits" : `${p.unread} texts wait`} on it.` : ""}` : "");
+export const sleepWords = (s: Sleep | undefined): string => (!s || s.asleep ? "" : [
+  s.sleepy ? (s.hours !== undefined ? `You've been up for ${Math.round(s.hours)} hours and you're sleepy.` : "You're sleepy.") : "",
+  s.bedtime && s.wakes ? `You picked ${s.bedtime} to ${s.wakes} for your sleep.` : s.bedtime ? `You picked ${s.bedtime} as your bedtime.` : s.wakes ? `You picked ${s.wakes} for getting up.` : "",
+].filter(Boolean).join(" "));
+export const phoneWords = (p: Phone | undefined): string => (p?.silent ? `Your phone is silenced${p.until ? ` until ${p.until}` : ""}.${p.unread ? ` ${p.unread === 1 ? "A text waits" : `${p.unread} texts wait`} on it.` : ""}` : "");
