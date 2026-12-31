@@ -64,6 +64,9 @@ npm-workspaces monorepo, three packages:
 The OpenClaw plugin lives in its own repo:
 [`Enlightened-Republic/xanima-openclaw`](https://github.com/Enlightened-Republic/xanima-openclaw).
 
+What our own agents run right now, and what is still waiting:
+[`docs/WHAT-IS-LIVE.md`](docs/WHAT-IS-LIVE.md).
+
 `xanima-core` is bundled into each consumer at build time, so `xanima` and
 `xanima-openclaw` always ship the exact engine they were built against — there is no
 version-skew path between them. It is a **devDependency** of both consumers, not
