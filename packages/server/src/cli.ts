@@ -211,7 +211,8 @@ async function main(argv: string[]): Promise<number> {
   const cfg = buildConfig(p);
 
   if (cmd === "serve") {
-    const svc = new BrainService(cfg);
+    const file = one(p, "config") ?? defaultConfigPath(one(p, "root") ? expandHome(one(p, "root")!) : defaultRoot());
+    const svc = new BrainService(cfg, file ? { configFile: file } : {});
     await svc.start();
     const shutdown = async (sig: string) => {
       svc.log.info(`${sig} — shutting down`);

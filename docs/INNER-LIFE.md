@@ -328,6 +328,22 @@ At most 200 things are kept, in `meta_kv` (`inner:tastes`), which a brain reset 
 
 Needs wake somebody when something is missing. Somebody content would then do nothing at all, so with a body in a world they are also asked what they feel like after `selfWake.idleMinutes` (default 90, a little different each time) of nothing going on, between 7 and 23 o'clock. When it's late it says so, and the first of a morning is "A new day". Letting it pass is fine and makes the next one wait twice as long. These count toward `dailyMax`. Without a world nothing changes.
 
+**A pace of their own.** `selfWake.perAgent` sets how often one agent wakes, by its id. Whoever isn't named keeps the settings for all:
+
+```json
+"selfWake": { "enabled": true, "unlimited": ["moss"], "perAgent": {
+  "moss": { "restMinutes": 15, "idleMinutes": 20, "overSeconds": 20, "talksPerHour": 1000, "sleeps": true },
+  "fern": { "contactOnly": true } } }
+```
+
+It takes `dailyMax`, `restMinutes`, `sameWantHours`, `quietMinutes`, `hangoutTurns`, `talksPerHour`, `idleMinutes`, `overSeconds`, `contactOnly` and `sleeps`. `howToCheck: { phone, mail, feed }` there is how this one looks at theirs, instead of `contact.howToCheck`; an empty text is none. `overSeconds` (60) is the least time between two wakes because something they did is over. With `sleeps`, boredom and wants wait from 23 to 7 o'clock. With `contactOnly` only somebody reaching out wakes them (`contact`, or a word to them in a world), with no daily cap of its own.
+
+xanima-server reads these settings again when its config file changes, within 15 seconds. Everything else in the file needs a restart.
+
+In a simulated day with one pulse a minute: 12 wakes with the defaults, 48 for an agent like moss with a quiet day, about 200 when it is always on its way somewhere and each arrival wakes it.
+
+More than 240 wakes in an hour is a loop, and it waits. The same thing coming out the same way five times in half an hour isn't asked about again. `senses.feels` with "hungry", "thirsty", "exhausted" and the like wakes them once, and again after three hours at the earliest.
+
 ## What doing something does to them (with self-waking and a world)
 
 An act that worked is felt at once, without `brain_inner`. Each one closes a share of what is **missing** in a need, so the first good thing after a dull day does the most and nobody gets happier without end.
@@ -433,7 +449,7 @@ For a host whose agents have a body somewhere: a game, a simulation, a robot. Th
 - **Several steps, decided once:** "go to the pond, then sit on the bench" is an `Intent`: `{ id, acts, at, because?, tell? }`, five steps at most. The host does the steps and keeps how far it got with `keepIntent`, so a restart loses nothing. Give each step the id `intentStep(intent)`, so one that is sent twice is one act. When it is over, set `end: { id, ok, why? }`. `ok: false` wakes them with the plan, what was done and why it stopped. `tell` wakes them when all of it is done. Otherwise it stays quiet. `intentOf` reads it, `null` forgets it.
 - **Killed hosts:** pass `host: { id, run }`, with a new `run` each start. Turns of an earlier run of the same `id` are over, and what they were for is due again.
 
-- **Spoken to:** `heard: [{ id, says, from?, fromId?, visitor? }]` is what somebody said to them face to face in the last few minutes. It wakes them at once with the words (`world-said:`), before the rest period, and everything new comes as one wake. Each `id` is told once, so a world can leave it there for a while. What they only overhear belongs in `look`. `talksPerHour` (default 40) is where the rest waits, so two that keep answering each other come to an end. Agents in `unlimited` have no such limit, except with visitors. These wakes use up none of `dailyMax`. What is said while a turn of theirs is already running reaches them in that turn, at the next thing they do (`brain_wake hear`), and doesn't wake them again. It counts as talking with someone only with a `fromId`.
+- **Spoken to:** `heard: [{ id, says, from?, fromId?, visitor?, owner?, afar? }]` is what somebody said to them face to face in the last few minutes, or with `afar: true` from somewhere else (a text, a call, a report): then the wake says that nobody stands there. It wakes them at once with the words (`world-said:`), before the rest period, and everything new comes as one wake. Each `id` is told once, so a world can leave it there for a while. What they only overhear belongs in `look`. `talksPerHour` (default 40) is where the rest waits, so two that keep answering each other come to an end. Agents in `unlimited` have no such limit, except with visitors. A talk with the same people that has gone back and forth 40 times gets slower for everybody: 30 seconds before the next answer, then a minute, two, and so on up to 15 minutes. What is said meanwhile waits and is not lost. It is quick again when somebody new speaks to them, when they did something of their own since, or after ten quiet minutes. Whoever comes with `owner: true` never waits, nor does what comes from afar and is no text, such as a call for help. These wakes use up none of `dailyMax`. What is said while a turn of theirs is already running reaches them in that turn, at the next thing they do (`brain_wake hear`), and doesn't wake them again. It counts as talking with someone only with a `fromId`.
 
 `finishWake` takes `did: true` when they did something in the world with that answer, and `unfinished: true` when a failed turn left something half done.
 
