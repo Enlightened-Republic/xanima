@@ -448,3 +448,5 @@ export { noticeTalk, talkWords, TALK_GAP } from "./inner-talk.js";
 export { readSaidTo } from "./inner-heard.js";
 export type { SaidTo } from "./inner-heard.js";
 export type { Talk, TalkInput } from "./inner-talk.js";
+export { readSleep, readPhone } from "./inner-body.js";
+export type { Sleep, Phone } from "./inner-body.js";

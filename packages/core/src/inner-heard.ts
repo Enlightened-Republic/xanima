@@ -126,13 +126,14 @@ export function pickSaidTo(db: Database.Database, all: readonly SaidTo[] | undef
   const k = load(db), fresh = untold(k, all ?? []);
   if (!fresh.length) return null;
   const n = (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE key LIKE ? AND at > ?").get(`${HEARD_KEY}%`, now - HOUR) as { n: number }).n;
-  if (n >= perHour && !(unlimited && fresh.some((s) => !s.visitor))) return null;
-  const run = runNow(db, k, now), over = (run?.n ?? 0) - LONG_TALK, pause = over < 0 ? 0 : Math.min(MOST_PAUSE, FIRST_PAUSE * 2 ** Math.min(over, 20));
-  if (run && now - run.at < pause && !fresh.some((s) => (s.visitor ? n < perHour : never(s) || !run.who.includes(speaker(s))))) {
+  const wait = (more: object = {}): null => {
     const held = fresh.filter((s) => !s.afar && !s.visitor).slice(-HOLDS); // a text stays on the world's list until it is read
-    if (run.since === undefined || held.length !== (k.held ?? []).length) save(db, { ...k, run: { ...run, since: run.since ?? now }, held });
+    if (Object.keys(more).length || held.length !== (k.held ?? []).length) save(db, { ...k, ...more, held });
     return null;
-  }
+  };
+  if (n >= perHour && !(unlimited && fresh.some((s) => !s.visitor))) return wait();
+  const run = runNow(db, k, now), over = (run?.n ?? 0) - LONG_TALK, pause = over < 0 ? 0 : Math.min(MOST_PAUSE, FIRST_PAUSE * 2 ** Math.min(over, 20));
+  if (run && now - run.at < pause && !fresh.some((s) => (s.visitor ? n < perHour : never(s) || !run.who.includes(speaker(s))))) return wait(run.since === undefined ? { run: { ...run, since: now } } : {});
   const said = fresh.slice(-MOST), key = `${HEARD_KEY}${said.at(-1)!.id}`;
   const wakes = Object.fromEntries([...Object.entries(k.wakes).filter(([x]) => x !== key), [key, fresh.map(markOf)] as const].slice(-10));
   save(db, { told: [...k.told, ...fresh.map(markOf)].slice(-KEPT), wakes, run: goesOn(run, fresh, now), ...(k.held?.length ? { gave: { key, said: k.held } } : {}) });

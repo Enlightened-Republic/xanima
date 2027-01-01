@@ -328,6 +328,8 @@ At most 200 things are kept, in `meta_kv` (`inner:tastes`), which a brain reset 
 
 Needs wake somebody when something is missing. Somebody content would then do nothing at all, so with a body in a world they are also asked what they feel like after `selfWake.idleMinutes` (default 90, a little different each time) of nothing going on, between 7 and 23 o'clock. When it's late it says so, and the first of a morning is "A new day". Letting it pass is fine and makes the next one wait twice as long. These count toward `dailyMax`. Without a world nothing changes.
 
+**Sleep.** A world that says how they sleep (`senses.sleep`: `hours` since they last slept enough, `sleepy`, `asleep`, `minutesLeft`) takes the place of the clock. While they are asleep nothing of their own accord wakes them, at any hour: no want, no boredom, no plan, no note, no mail. Somebody who turns to them does, and so do an alarm and a text while their phone isn't silent (`senses.phone.silent`). Once rested they can be up at three in the morning, `sleeps` or not. When they're sleepy they are asked about once an hour whether they go to bed. An hour without the world leaves a sleeper asleep. Without `senses.sleep` everything is as it was.
+
 **A pace of their own.** `selfWake.perAgent` sets how often one agent wakes, by its id. Whoever isn't named keeps the settings for all:
 
 ```json
