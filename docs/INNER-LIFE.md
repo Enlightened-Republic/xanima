@@ -330,6 +330,8 @@ Needs wake somebody when something is missing. Somebody content would then do no
 
 **Sleep.** A world that says how they sleep (`senses.sleep`: `hours` since they last slept enough, `sleepy`, `asleep`, `minutesLeft`) takes the place of the clock. While they are asleep nothing of their own accord wakes them, at any hour: no want, no boredom, no plan, no note, no mail. Somebody who turns to them does, and so do an alarm and a text while their phone isn't silent (`senses.phone.silent`). Once rested they can be up at three in the morning, `sleeps` or not. When they're sleepy they are asked about once an hour whether they go to bed. An hour without the world leaves a sleeper asleep. Without `senses.sleep` everything is as it was.
 
+**An empty phone.** With `senses.phone.battery` (percent) they notice that their phone runs low, at 20 and under, and that it is dead. Each is told once, without a number. It wakes nobody.
+
 **A pace of their own.** `selfWake.perAgent` sets how often one agent wakes, by its id. Whoever isn't named keeps the settings for all:
 
 ```json

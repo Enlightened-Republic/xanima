@@ -13,7 +13,7 @@ import type { Whereabouts } from "./inner-wake.js";
 import { adjustNeedDb } from "./inner-life.js";
 
 export interface Sleep { /** Hours since they last slept enough. */ hours?: number; sleepy?: boolean; asleep?: boolean; /** Until this sleep is over. */ minutesLeft?: number; /** The hours they picked for themselves, in words: "1 AM". */ bedtime?: string; wakes?: string }
-export interface Phone { silent?: boolean; /** In words, "7 am". */ until?: string; /** Texts that wait. Only a count: it wakes nobody. */ unread?: number }
+export interface Phone { silent?: boolean; /** In words, "7 am". */ until?: string; /** Texts that wait. Only a count: it wakes nobody. */ unread?: number; /** Percent. */ battery?: number }
 
 const MIN = 60_000, HOUR = 60 * MIN, KEY = "inner:body";
 /** Without a word from the world, this is how long the last one counts. No night is longer. */
@@ -34,8 +34,8 @@ export function readSleep(v: unknown): Sleep | undefined {
 export function readPhone(v: unknown): Phone | undefined {
   const o = obj(v);
   if (!o) return undefined;
-  const until = word(o["until"]), unread = num(o["unread"], 9999);
-  const p: Phone = { ...(o["silent"] === true ? { silent: true } : {}), ...(until ? { until } : {}), ...(unread ? { unread: Math.floor(unread) } : {}) };
+  const until = word(o["until"]), unread = num(o["unread"], 9999), battery = num(o["battery"], 100);
+  const p: Phone = { ...(o["silent"] === true ? { silent: true } : {}), ...(until ? { until } : {}), ...(unread ? { unread: Math.floor(unread) } : {}), ...(battery !== undefined ? { battery } : {}) };
   return Object.keys(p).length ? p : undefined;
 }
 
@@ -69,4 +69,9 @@ export const sleepWords = (s: Sleep | undefined): string => (!s || s.asleep ? ""
   s.sleepy ? (s.hours !== undefined ? `You've been up for ${Math.round(s.hours)} hours and you're sleepy.` : "You're sleepy.") : "",
   s.bedtime && s.wakes ? `You picked ${s.bedtime} to ${s.wakes} for your sleep.` : s.bedtime ? `You picked ${s.bedtime} as your bedtime.` : s.wakes ? `You picked ${s.wakes} for getting up.` : "",
 ].filter(Boolean).join(" "));
-export const phoneWords = (p: Phone | undefined): string => (p?.silent ? `Your phone is silenced${p.until ? ` until ${p.until}` : ""}.${p.unread ? ` ${p.unread === 1 ? "A text waits" : `${p.unread} texts wait`} on it.` : ""}` : "");
+/** At this many percent a phone is seen to run low. No number is said, so it is told once and not with every percent. */
+const LOW = 20;
+export const phoneWords = (p: Phone | undefined): string => (!p ? "" : p.battery !== undefined && p.battery < 1 ? "Your phone is dead, so no text or call reaches you on it until you charge it." : [
+  p.silent ? `Your phone is silenced${p.until ? ` until ${p.until}` : ""}.${p.unread ? ` ${p.unread === 1 ? "A text waits" : `${p.unread} texts wait`} on it.` : ""}` : "",
+  p.battery !== undefined && p.battery <= LOW ? "Your phone is low on battery." : "",
+].filter(Boolean).join(" "));

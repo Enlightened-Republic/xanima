@@ -88,6 +88,17 @@ describe("a silent phone", () => {
     const c = cfg(), now = local(12), id = some(c, now);
     expect(buildEveryday(id, c, { session: "s", private: true, world: world({ phone: { silent: true, until: "7 am", unread: 2 } }) }, now)).toContain("Your phone is silenced until 7 am. 2 texts wait on it.");
   });
+
+  it("they notice a phone that runs low, once, and one that is dead", () => {
+    const c = cfg(), now = local(12), id = some(c, now), at = (battery: unknown, t: number) => buildEveryday(id, c, { session: "b", private: true, world: world({ phone: { battery } }) }, t);
+    expect(at(80, now)).not.toMatch(/phone/i);
+    expect(at(18, now + 1000)).toContain("Your phone is low on battery.");
+    expect(at(12, now + 2000)).not.toMatch(/phone/i); // told already
+    expect(at(0, now + 3000)).toContain("Your phone is dead, so no text or call reaches you on it until you charge it.");
+    expect(at(60, now + 4000)).not.toMatch(/phone/i);
+    expect(at("0", now + 5000)).not.toMatch(/phone/i); // not a number: nothing is known
+    expect(at(0, now + 6000)).toContain("Your phone is dead");
+  });
 });
 
 describe("from outside", () => {
