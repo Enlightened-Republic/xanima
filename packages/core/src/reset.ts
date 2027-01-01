@@ -58,6 +58,8 @@ const LEARNED_STATE_TABLES: readonly string[] = [
   "inner_wakes", "inner_wake_notes", "inner_wake_state", "inner_wake_contacts", "inner_left_off", "inner_meetups", "inner_meet_lines", "inner_meet_out", "inner_moves",
   // inner life, sight (v38): views known by heart, the last picture, what they saw and kept
   "inner_views", "inner_eyes", "inner_sights",
+  // host-attested world receipts and resident/turn binding
+  "world_bridge_receipts", "world_bridge_turns", "world_bridge_binding",
 ];
 
 /**

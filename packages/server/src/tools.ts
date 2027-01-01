@@ -34,6 +34,7 @@ import {
   IDENTITY_TOOL_NAME, dispatchIdentityTool, identityConfig,
   innerTurnHeader,
   dispatchWakeTool,
+  WORLD_EVENT_KINDS, syncWorldReceipts, worldTurnContext,
 } from "xanima-core";
 import { ROOM_SERVICE_TOOLS, ROOM_SERVICE_TOOL_NAMES, FOCUS_SERVICE_TOOL, callRoomTool, subscribedRoomItems, roomStatusLines, roomConflictText } from "./rooms-tools.js";
 import { join as joinPath } from "node:path";
@@ -103,6 +104,32 @@ function withProps(name: string, extra: Record<string, unknown>, drop: string[] 
 export const TURN_CONTEXT_TOOL = "brain_turn_context";
 /** Host plumbing for self-waking (innerLife.selfWake): the plugin's pulse asks, starts the turn, and reports back. */
 export const WAKE_TOOL = "brain_wake";
+export const WORLD_SYNC_TOOL = "brain_world_sync";
+export const WORLD_CONTEXT_TOOL = "brain_world_context";
+const WORLD_TOOL_NAMES = new Set([WORLD_SYNC_TOOL, WORLD_CONTEXT_TOOL]);
+const worldBindingProperties = {
+  world: { type: "string", description: "Fixed, non-secret world ID from the host." },
+  resident: { type: "string", description: "Fixed, non-secret resident ID from the host's authenticated passport mapping." },
+};
+const WORLD_TOOLS = [
+  {
+    name: WORLD_SYNC_TOOL,
+    description: "HOST ONLY. Ingest immutable, committed simulation receipts into the token's private brain. Each event counts once. No action text, dialogue, inferred outcomes, or secrets.",
+    inputSchema: { type: "object" as const, properties: {
+      ...worldBindingProperties,
+      events: { type: "array", maxItems: 100, items: { type: "object", properties: {
+        id: { type: "string" }, kind: { type: "string", enum: WORLD_EVENT_KINDS }, at: { type: "integer" },
+        item: { type: "string" }, counterparty: { type: "string" }, place: { type: "string" },
+        amountRC: { type: "integer" }, expected: { type: "number", minimum: 0, maximum: 1 },
+      }, required: ["id", "kind", "at"], additionalProperties: false } },
+    }, required: ["world", "resident", "events"], additionalProperties: false },
+  },
+  {
+    name: WORLD_CONTEXT_TOOL,
+    description: "HOST ONLY. Once per resident decision turn, return the compact private inner-life context. Never post it into the public world.",
+    inputSchema: { type: "object" as const, properties: { ...worldBindingProperties, turnId: { type: "string" } }, required: ["world", "resident", "turnId"], additionalProperties: false },
+  },
+];
 const CONTINUITY_READ_ONLY = new Set(CONTINUITY_READ_ONLY_TOOLS);
 
 /** Published tool list (order is stable). */
@@ -234,6 +261,7 @@ export const SERVICE_TOOLS = [
   FOCUS_SERVICE_TOOL,
   EPISODE_TOOL_DEF,
   PROVISION_TOOL_DEF,
+  ...WORLD_TOOLS,
 ];
 const ROOM_NAMES = new Set(ROOM_SERVICE_TOOL_NAMES);
 
@@ -241,7 +269,9 @@ const TOOL_NAMES = new Set(SERVICE_TOOLS.map((t) => t.name));
 
 /** Tools listed to a principal: brain_seed only shows up for admin tokens. */
 export function toolsFor(p: Principal) {
+  if (p.scopes.has("world-bridge")) return WORLD_TOOLS;
   return SERVICE_TOOLS.filter((t) => {
+    if (WORLD_TOOL_NAMES.has(t.name)) return false;
     if (t.name === "brain_seed" || t.name === "brain_import_soul") return p.scopes.has("admin");
     if (t.name === PROVISION_TOOL_NAME) return p.scopes.has("admin") || p.scopes.has("provision");
     // A provision-only token sees just the provisioning tool.
@@ -539,6 +569,23 @@ function statsFor(db: Database.Database, which: "private" | "shared"): BrainStat
 // ─── dispatcher ─────────────────────────────────────────────────────────────
 
 export async function callTool(ctx: ToolContext, name: string, rawArgs: Record<string, unknown>): Promise<ToolOutput> {
+  // The host token is never a general-purpose brain token; even a malformed
+  // mixed-scope token cannot escape this path into another tool.
+  const isWorldHost = ctx.principal.scopes.has("world-bridge");
+  if (WORLD_TOOL_NAMES.has(name) || isWorldHost) {
+    if (!isWorldHost || !WORLD_TOOL_NAMES.has(name)) return err("forbidden — world-bridge is a dedicated host-only scope");
+    const args = rawArgs ?? {};
+    const allowed = name === WORLD_SYNC_TOOL ? ["world", "resident", "events"] : ["world", "resident", "turnId"];
+    if (Object.keys(args).some((k) => !allowed.includes(k))) return err("unexpected world-bridge argument");
+    try {
+      const brain = ctx.brains.privateBrain(ctx.principal.agentId);
+      const result = await ctx.brains.write(brain, () => name === WORLD_SYNC_TOOL
+        ? syncWorldReceipts(brain, ctx.brainConfig, args)
+        : worldTurnContext(brain, ctx.brainConfig, args));
+      ctx.audit.append({ agentId: ctx.principal.agentId, tool: name, brain, nodeId: null, outcome: "ok", detail: name === WORLD_SYNC_TOOL ? "committed receipt batch" : "private turn context" });
+      return ok(JSON.stringify(result));
+    } catch (e) { return err(String(e instanceof Error ? e.message : "world bridge failed")); }
+  }
   if (name === EPISODE_TOOL_NAME && ![...ctx.principal.scopes].some((s) => s !== "provision")) {
     return err(`forbidden — this token only has the provision scope and may call only ${PROVISION_TOOL_NAME}`);
   }

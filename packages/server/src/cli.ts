@@ -127,7 +127,7 @@ const HELP = `xanima-server ${VERSION} — Xanima brain service
 
 Usage:
   xanima-server serve [--config file] [--root dir] [--port 18790] [--tailnet-ip 100.x.y.z|none] [--log-file f] [--no-sleep] [--no-backup]
-  xanima-server token mint --agent <id> [--scopes read,write[,shared-write][,admin|provision]] [--label text] [--json]
+  xanima-server token mint --agent <id> [--scopes read,write[,shared-write][,admin|provision] | world-bridge] [--label text] [--json]
   xanima-server token list [--json]
   xanima-server token revoke <tokenId>
   xanima-server backup now [--keep N] [--brain name ...] [--no-offsite]

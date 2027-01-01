@@ -22,7 +22,7 @@ import { dirname } from "node:path";
  * `room-admin` (Xanima 0.5.0) lets a token CREATE rooms. Using a room needs the normal
  * read / write scope PLUS membership; inviting / revoking needs the room's admin role.
  */
-export const SCOPES = ["read", "write", "shared-write", "admin", "provision", "room-admin"] as const;
+export const SCOPES = ["read", "write", "shared-write", "admin", "provision", "room-admin", "world-bridge"] as const;
 export type Scope = (typeof SCOPES)[number];
 
 /** Agent ids double as private-brain directory names. */
@@ -76,6 +76,7 @@ export function parseScopes(input: string | string[]): Scope[] {
     if (!out.includes(s as Scope)) out.push(s as Scope);
   }
   if (out.length === 0) throw new Error("at least one scope is required");
+  if (out.includes("world-bridge") && out.length !== 1) throw new Error("world-bridge is a dedicated host scope and cannot be combined with other scopes");
   return out;
 }
 

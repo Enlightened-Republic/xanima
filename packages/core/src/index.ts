@@ -450,3 +450,7 @@ export type { SaidTo } from "./inner-heard.js";
 export type { Talk, TalkInput } from "./inner-talk.js";
 export { readSleep, readPhone } from "./inner-body.js";
 export type { Sleep, Phone } from "./inner-body.js";
+
+// Host-attested simulation receipts (v39).
+export { WORLD_EVENT_KINDS, syncWorldReceipts, worldTurnContext } from "./world-bridge.js";
+export type { WorldReceipt, WorldBinding, WorldEventKind } from "./world-bridge.js";
