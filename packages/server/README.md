@@ -366,3 +366,7 @@ Does **not** protect against:
   retention for `rclone copy`-style destinations.
 - **Seeding the shared brain** — the shared brain starts empty; see
   `docs/seed-candidates.md` for the curated candidate list (nothing is copied).
+
+## Ether Hollow / simulation host bridge (opt-in pilot)
+
+See [the host integration guide](../../docs/ETHER-HOLLOW-BRIDGE.md) for committed receipts, dedicated host tokens, private decision-turn context, and the dependency-free host adapter. This does not expose the brain service publicly or enable additional wakes.

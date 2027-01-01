@@ -395,7 +395,7 @@ function initSchema(db: Database.Database): void {
 }
 
 /** Current brain.db schema version (v19 = Xanima 0.1.0 belief metadata, v20 = 0.2.0 decisions + goals, v21 = 0.2.0 draft expiry / note acks / lesson merges). */
-export const SCHEMA_VERSION = 38;
+export const SCHEMA_VERSION = 39;
 
 /**
  * v19 — Xanima 0.1.0 belief metadata. Additive only (ADD COLUMN with constant
@@ -1265,6 +1265,31 @@ export function migrateV38(db: Database.Database): void {
   `);
 }
 
+/** v39: private, host-attested world receipts. No existing rows are rewritten. */
+export function migrateV39(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS world_bridge_binding (
+      id TEXT PRIMARY KEY CHECK (id = 'singleton'),
+      world_id TEXT NOT NULL,
+      resident_id TEXT NOT NULL,
+      bound_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS world_bridge_receipts (
+      event_id TEXT PRIMARY KEY,
+      digest TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      occurred_at INTEGER NOT NULL,
+      recorded_at INTEGER NOT NULL,
+      node_id TEXT NOT NULL,
+      inner_applied INTEGER NOT NULL CHECK (inner_applied IN (0, 1))
+    );
+    CREATE TABLE IF NOT EXISTS world_bridge_turns (
+      turn_id TEXT PRIMARY KEY,
+      at INTEGER NOT NULL
+    );
+  `);
+}
+
 function runMigrations(db: Database.Database): void {
   const TARGET = SCHEMA_VERSION;
   const row = db.prepare("SELECT version FROM schema_version LIMIT 1").get() as { version: number } | undefined;
@@ -1601,6 +1626,9 @@ function runMigrations(db: Database.Database): void {
   }
   if (current < 38) {
     migrateV38(db);
+  }
+  if (current < 39) {
+    migrateV39(db);
   }
 
   // Refresh FTS5 update triggers to include the WHEN clauses (code-2 F1.3). Old triggers
