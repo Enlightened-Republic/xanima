@@ -5,7 +5,7 @@ pull request until the day it is installed.
 
 This page covers both repositories: this one (the engine and the brain service) and
 [`xanima-openclaw`](https://github.com/Enlightened-Republic/xanima-openclaw) (the plugin).
-They are installed together, never one without the other.
+The brain service and the plugin are installed together, never one without the other.
 
 ## Live since January 1, 2027
 
@@ -14,6 +14,13 @@ They are installed together, never one without the other.
 | Brain service | xanima `f63b604` (#49) | `0b17a13`, `finished/xanima-server-cli.js` | `5ae12b7b5240e6a5850ef90c41daaf1467bf0d1d8eaec258e09c023f97bd31a1` |
 | Plugin | xanima-openclaw `969c427` (#36, with #37 in it), engine selfwake.36 | `f2b2fab`, `finished/plugin/dist/index.js` | `6646a093d9274036b8a49a87a504a5ea63a4279a4a70b7f992b35fdde2f7dcf2` |
 | Plugin settings list | same | `finished/plugin/openclaw.plugin.json` | `7a49043820f8052c043af006612363b6a9a3b728db766d5a08ce424ec7311139` |
+| Residents program | xanima-openclaw `36dd301` (#31), engine selfwake.36 | `dist/residents.js`, built from it | `a474e6ee13e2ad88dcd09008f7581ed1089f85f95a005c4d9117482510c26b4b` |
+| Its starter on Windows | same | `windows/run.mjs` | `02c1ef929027ac2db895420edd1bf1e4f49b0775b4f7533ad7ae2d9896b636e3` |
+
+The residents program runs by itself and is installed on its own, without the other two.
+#31 also touched two files of the plugin (`src/world.ts`, `src/self-wake.ts`). The installed
+plugin is still `969c427`, so a new build of `main` gives another `index.js`. What is
+different there is used only by residents.
 
 New in it: real sleep, and a phone that can be silent. Both need a world that sends
 `senses.sleep` and `senses.phone`.
@@ -30,7 +37,8 @@ file with the hash above, or a new build with everything but that line.
 
 | What | Pull requests | Waits for |
 |---|---|---|
-| Residents make what is ordered out loud | xanima-openclaw #31 | its own go-ahead |
+| A phone that runs low or is dead is noticed | xanima #52 | its own go-ahead |
+| Photos on their phone: told once, and really seen | xanima-openclaw #38 | its own go-ahead |
 
 The releases on npm (`xanima` 0.8.0, `xanima-openclaw` 0.7.0) are older than `main`.
 
