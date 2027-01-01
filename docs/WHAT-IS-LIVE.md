@@ -7,13 +7,20 @@ This page covers both repositories: this one (the engine and the brain service) 
 [`xanima-openclaw`](https://github.com/Enlightened-Republic/xanima-openclaw) (the plugin).
 They are installed together, never one without the other.
 
-## Live since December 30, 2026
+## Live since January 1, 2027
 
 | Part | Code | Installed files | SHA-256 |
 |---|---|---|---|
-| Brain service | xanima `fb0b402` (#48) | `363734dc`, `finished/xanima-server-cli.js` | `85f8a539e9f27c174c6d985c75ddc3fd852cf4e965cf716580044d4b0886718c` |
-| Plugin | xanima-openclaw `af2ad14` (#34), engine selfwake.34 | `919a9641`, `finished/plugin/dist/index.js` | `fb7a6d67e560d9fdb968e311a497a308685d9c734d98bff67d58f4c6a5a455ee` |
-| Plugin settings list | same | `finished/plugin/openclaw.plugin.json` | `4308fb635465ad353cbdbb2b1bda8580ab2c84b9138a5bce2244636f6855f785` |
+| Brain service | xanima `f63b604` (#49) | `0b17a13`, `finished/xanima-server-cli.js` | `5ae12b7b5240e6a5850ef90c41daaf1467bf0d1d8eaec258e09c023f97bd31a1` |
+| Plugin | xanima-openclaw `969c427` (#36, with #37 in it), engine selfwake.36 | `f2b2fab`, `finished/plugin/dist/index.js` | `6646a093d9274036b8a49a87a504a5ea63a4279a4a70b7f992b35fdde2f7dcf2` |
+| Plugin settings list | same | `finished/plugin/openclaw.plugin.json` | `7a49043820f8052c043af006612363b6a9a3b728db766d5a08ce424ec7311139` |
+
+New in it: real sleep, and a phone that can be silent. Both need a world that sends
+`senses.sleep` and `senses.phone`.
+
+Before it, since December 30, 2026: xanima `fb0b402` (files `363734dc`) with
+xanima-openclaw `af2ad14` (files `919a9641`). To go back to it, first take `quietJobs`
+and `calmSeconds` out of the settings, because it refuses them.
 
 A fresh build of the same code gives the same files, except for the line with the build
 time at the top of the service and of the plugin's `index.js`. So compare an installed
@@ -23,7 +30,6 @@ file with the hash above, or a new build with everything but that line.
 
 | What | Pull requests | Waits for |
 |---|---|---|
-| Real sleep, and a phone that can be silent | #49 with xanima-openclaw #36, engine selfwake.36 | the world sending `senses.sleep`, then one restart |
 | Residents make what is ordered out loud | xanima-openclaw #31 | its own go-ahead |
 
 The releases on npm (`xanima` 0.8.0, `xanima-openclaw` 0.7.0) are older than `main`.
