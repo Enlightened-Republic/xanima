@@ -4,6 +4,12 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### Texts: none is lost, and how old they are (no schema change)
+
+- A wake has room for five things that were said. More than five at once used to count as told all the same, so the oldest texts were never heard. What comes from afar now keeps for the next turn, the oldest text first. Calls for help go before texts, and small talk nearby goes by as before.
+- A text with `ago` (seconds) is told with its age from ten minutes on: "(from afar, about 2 days ago)".
+- Tests: `packages/core/test/inner-heard.test.ts`.
+
 ### The next thing (no schema change)
 
 - With a body in a world, somebody who wants for nothing thinks of the next thing after about `innerLife.selfWake.idleMinutes` (default 90, 0 is never) of nothing going on, between 7 and 23 o'clock. Before this, a content agent stood in one place for six hours. Letting it pass doubles the wait. It counts toward `dailyMax`. Somebody brand new counts from the hour their inner life began.

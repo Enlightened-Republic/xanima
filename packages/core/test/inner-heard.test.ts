@@ -4,7 +4,7 @@ import { innerTick } from "../src/inner-life.js";
 import { listBonds } from "../src/inner-continuity.js";
 import { claimWake, dispatchWakeTool, finishWake, readWhereabouts, wakeStatus, type Whereabouts } from "../src/inner-wake.js";
 import { getDb } from "../src/db.js";
-import type { SaidTo } from "../src/inner-heard.js";
+import { hearNow, type SaidTo } from "../src/inner-heard.js";
 
 const MIN = 60_000, H = 60 * MIN, T0 = Date.UTC(2026, 10, 2, 12);
 type Cfg = Parameters<typeof claimWake>[1];
@@ -46,6 +46,27 @@ describe("someone speaks to them", () => {
     const both = claimWake(some(), cfg(), T0, at(moss("s1", "Hey."), text("a1", "(report) the lamp is gone"))).wake!.prompt;
     expect(both).toContain('Moss says to you: "Hey."\nAnn says to you: "(report) the lamp is gone" (from afar)\nWhoever is marked "from afar" isn\'t here'); expect(both).toContain("The others are right in front of you");
     expect(readWhereabouts({ place: "here", heard: [{ id: "x", says: "hi", afar: true }, { id: "y", says: "hi", afar: "yes" }] })!.heard).toEqual([{ id: "x", says: "hi", afar: true }, { id: "y", says: "hi" }]);
+  });
+  it("more texts than one turn has room for: the rest comes with the next, oldest first, and none counts as told unseen", () => {
+    const text = (i: number): SaidTo => ({ id: `t${i}`, says: `(by text) word ${i}.`, from: "Ann", visitor: true, afar: true }), six = [1, 2, 3, 4, 5, 6].map(text), c = cfg(), id = some(c);
+    const go = (t: number, ...s: SaidTo[]) => { const w = claimWake(id, c, T0 + t, at(...s)).wake; if (w) finishWake(id, c, w.id, { ok: true, text: "Hm." }, T0 + t); return w?.prompt.match(/word \d|fire|\bs\d/g) ?? null; };
+    expect(go(0, ...six)).toEqual([1, 2, 3, 4, 5].map((i) => `word ${i}`)); expect(go(1000, ...six)).toEqual(["word 6"]); expect(go(2000, ...six)).toBeNull();
+    // In a busy room one place is kept for them, small talk goes by, and a call for help doesn't queue behind texts.
+    const room = [1, 2, 3, 4, 5, 6].map((i) => moss(`n${i}`, `s${i}`)), late = [text(7), text(8)], fire: SaidTo = { id: "c1", says: "(911 call) fire", from: "Bo", afar: true };
+    expect(go(3000, ...late, ...room, fire)).toEqual(["s3", "s4", "s5", "s6", "fire"]); expect(go(4000, ...late, ...room, fire)).toEqual(["word 7", "word 8"]); expect(go(5000, ...late, ...room, fire)).toBeNull();
+  });
+  it("in the middle of a turn too, and after a turn that failed all of it comes again", () => {
+    const six = [1, 2, 3, 4, 5, 6].map((i): SaidTo => ({ id: `t${i}`, says: `(by text) word ${i}.`, from: "Ann", afar: true })), c = cfg(), id = some(c), words = (s?: string | null) => s?.match(/word \d/g)?.length ?? 0;
+    const w = claimWake(id, c, T0, at(...six)).wake!; expect(words(w.prompt)).toBe(5); finishWake(id, c, w.id, { ok: false, error: "boom" }, T0);
+    expect(words(claimWake(id, c, T0 + 1000, at(...six)).wake!.prompt)).toBe(5);
+    expect(hearNow(getDb(id), six, T0 + 2000)?.said.map((s) => s.id)).toEqual(["t6"]); expect(hearNow(getDb(id), six, T0 + 3000)).toBeNull();
+  });
+  it("they hear how old a text is, and it is the same text as it gets older", () => {
+    const text = (ago: unknown) => readWhereabouts({ place: "here", heard: [{ id: "t", says: "(by text) hi", from: "Ann", afar: true, ago }] })!, c = cfg(), id = some(c), w = claimWake(id, c, T0, { world: text(2 * 86_400) }).wake!;
+    expect(w.prompt).toContain('Ann says to you: "(by text) hi" (from afar, about 2 days ago)\n'); finishWake(id, c, w.id, { ok: true, text: "Hm." }, T0);
+    expect(claimWake(id, c, T0 + 1000, { world: text(3 * 86_400) }).wake).toBeNull();
+    for (const ago of [0, 120, -5, "2 days", NaN, undefined]) expect(claimWake(some(c), c, T0, { world: text(ago) }).wake!.prompt).toContain('"(by text) hi" (from afar)\n');
+    expect(readWhereabouts({ place: "here", heard: [{ id: "x", says: "hi", ago: 900 }] })!.heard).toEqual([{ id: "x", says: "hi" }]); // somebody who stands there
   });
   it("a report that waited already wakes them once, and not again after a gap in what the world says", () => {
     const id = some(), c = cfg(), r = { id: "r13", says: "(report) the lamp is gone", from: "Ann", afar: true }, w = claimWake(id, c, T0, at(r)).wake!;
