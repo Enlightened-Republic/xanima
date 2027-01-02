@@ -6,6 +6,9 @@
  * their phone isn't silent. How long they have been up is how tired they are, so they can be up
  * at any hour once they have slept, and no clock decides for them.
  *
+ * A sleep without an end is the exception: nobody would end it. "Sleep until my reminder at nine" waits
+ * for that reminder, so what they set themselves for a time wakes them, and after a night they are up.
+ *
  * What was said last is kept, so an hour without the world doesn't wake a sleeper.
  */
 import type Database from "better-sqlite3";
@@ -13,7 +16,7 @@ import type { Whereabouts } from "./inner-wake.js";
 import { adjustNeedDb } from "./inner-life.js";
 
 export interface Sleep { /** Hours since they last slept enough. */ hours?: number; sleepy?: boolean; asleep?: boolean; /** Until this sleep is over. */ minutesLeft?: number; /** The hours they picked for themselves, in words: "1 AM". */ bedtime?: string; wakes?: string }
-export interface Phone { silent?: boolean; /** In words, "7 am". */ until?: string; /** Texts that wait. Only a count: it wakes nobody. */ unread?: number }
+export interface Phone { silent?: boolean; /** In words, "7 am". */ until?: string; /** Texts that wait. Only a count: it wakes nobody. */ unread?: number; /** Percent. */ battery?: number }
 
 const MIN = 60_000, HOUR = 60 * MIN, KEY = "inner:body";
 /** Without a word from the world, this is how long the last one counts. No night is longer. */
@@ -34,25 +37,29 @@ export function readSleep(v: unknown): Sleep | undefined {
 export function readPhone(v: unknown): Phone | undefined {
   const o = obj(v);
   if (!o) return undefined;
-  const until = word(o["until"]), unread = num(o["unread"], 9999);
-  const p: Phone = { ...(o["silent"] === true ? { silent: true } : {}), ...(until ? { until } : {}), ...(unread ? { unread: Math.floor(unread) } : {}) };
+  const until = word(o["until"]), unread = num(o["unread"], 9999), battery = num(o["battery"], 100);
+  const p: Phone = { ...(o["silent"] === true ? { silent: true } : {}), ...(until ? { until } : {}), ...(unread ? { unread: Math.floor(unread) } : {}), ...(battery !== undefined ? { battery } : {}) };
   return Object.keys(p).length ? p : undefined;
 }
 
-export interface BodyNow { asleep: boolean; silent: boolean; /** The world says how they sleep, so the clock has no say. */ told: boolean; sleep?: Sleep }
+export interface BodyNow { asleep: boolean; /** Asleep, and nobody has said until when. */ open?: boolean; silent: boolean; /** The world says how they sleep, so the clock has no say. */ told: boolean; sleep?: Sleep }
 /** How they are now. With `world`, what it says counts and is kept. Without, what it said last, for one night at most. */
 export function bodyNow(db: Database.Database, world: Whereabouts | undefined, now: number): BodyNow {
   const row = db.prepare("SELECT value FROM meta_kv WHERE key = ?").get(KEY) as { value: string } | undefined;
+  let k: { at?: number; since?: number; ends?: number; asleep?: boolean; silent?: boolean; told?: boolean } | null = null;
+  try { k = row ? JSON.parse(row.value) : null; } catch { /* as if nothing had been said */ }
+  if (!k || typeof k.at !== "number" || now - k.at >= KEEPS || now < k.at) k = null;
+  const was = k?.asleep === true ? k.since ?? k.at! : undefined;
   if (!world) {
-    let k: { at?: number; ends?: number; asleep?: boolean; silent?: boolean; told?: boolean } | null = null;
-    try { k = row ? JSON.parse(row.value) : null; } catch { /* as if nothing had been said */ }
-    if (!k || typeof k.at !== "number" || now - k.at >= KEEPS || now < k.at) return { asleep: false, silent: false, told: false };
-    return { asleep: k.asleep === true && now < (k.ends ?? Infinity), silent: k.silent === true, told: k.told === true };
+    if (!k) return { asleep: false, silent: false, told: false };
+    const asleep = k.asleep === true && (k.ends !== undefined ? now < k.ends : now - was! < KEEPS);
+    return { asleep, ...(asleep && k.ends === undefined ? { open: true } : {}), silent: k.silent === true, told: k.told === true };
   }
-  const sleep = world.senses?.sleep, silent = world.senses?.phone?.silent === true, asleep = sleep?.asleep === true;
+  const sleep = world.senses?.sleep, silent = world.senses?.phone?.silent === true, lies = sleep?.asleep === true, since = lies ? was ?? now : undefined;
   if (!sleep && !silent) { if (row) db.prepare("DELETE FROM meta_kv WHERE key = ?").run(KEY); }
-  else db.prepare("INSERT OR REPLACE INTO meta_kv (key, value) VALUES (?, ?)").run(KEY, JSON.stringify({ at: now, told: !!sleep, asleep, silent, ...(asleep && sleep?.minutesLeft !== undefined ? { ends: now + sleep.minutesLeft * MIN } : {}) }));
-  return { asleep, silent, told: !!sleep, ...(sleep ? { sleep } : {}) };
+  else db.prepare("INSERT OR REPLACE INTO meta_kv (key, value) VALUES (?, ?)").run(KEY, JSON.stringify({ at: now, told: !!sleep, asleep: lies, silent, ...(lies ? { since } : {}), ...(lies && sleep?.minutesLeft !== undefined ? { ends: now + sleep.minutesLeft * MIN } : {}) }));
+  const open = lies && sleep?.minutesLeft === undefined, asleep = lies && !(open && now - since! >= KEEPS);
+  return { asleep, ...(asleep && open ? { open } : {}), silent, told: !!sleep, ...(sleep ? { sleep } : {}) };
 }
 
 /** Rest by the hours they have been up: 1 after a night, a half at the end of the day, 0 when worn out. */
@@ -69,4 +76,9 @@ export const sleepWords = (s: Sleep | undefined): string => (!s || s.asleep ? ""
   s.sleepy ? (s.hours !== undefined ? `You've been up for ${Math.round(s.hours)} hours and you're sleepy.` : "You're sleepy.") : "",
   s.bedtime && s.wakes ? `You picked ${s.bedtime} to ${s.wakes} for your sleep.` : s.bedtime ? `You picked ${s.bedtime} as your bedtime.` : s.wakes ? `You picked ${s.wakes} for getting up.` : "",
 ].filter(Boolean).join(" "));
-export const phoneWords = (p: Phone | undefined): string => (p?.silent ? `Your phone is silenced${p.until ? ` until ${p.until}` : ""}.${p.unread ? ` ${p.unread === 1 ? "A text waits" : `${p.unread} texts wait`} on it.` : ""}` : "");
+/** At this many percent a phone is seen to run low. No number is said, so it is told once and not with every percent. */
+const LOW = 20;
+export const phoneWords = (p: Phone | undefined): string => (!p ? "" : p.battery !== undefined && p.battery < 1 ? "Your phone is dead, so no text or call reaches you on it until you charge it." : [
+  p.silent ? `Your phone is silenced${p.until ? ` until ${p.until}` : ""}.${p.unread ? ` ${p.unread === 1 ? "A text waits" : `${p.unread} texts wait`} on it.` : ""}` : "",
+  p.battery !== undefined && p.battery <= LOW ? "Your phone is low on battery." : "",
+].filter(Boolean).join(" "));

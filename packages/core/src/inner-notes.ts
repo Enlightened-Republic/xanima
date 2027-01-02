@@ -170,9 +170,9 @@ export function signalNotesDb(db: Database.Database, event: string, now: number)
 // ─── due ─────────────────────────────────────────────────────────────────────
 
 export interface DueNote { id: string; what: string; why: string }
-/** The first one that is due, taken: a habit moves on to its next time, anything else is closed. */
-export function takeDueNote(db: Database.Database, now: number): DueNote | null {
-  const n = db.prepare(`${OPEN} AND (ready_at <= ? OR due_at <= ?) ORDER BY COALESCE(ready_at, due_at) LIMIT 1`).get(now, now) as NoteRow | undefined;
+/** The first one that is due, taken: a habit moves on to its next time, anything else is closed. `timed`: only when the time they set has come. */
+export function takeDueNote(db: Database.Database, now: number, timed = false): DueNote | null {
+  const n = db.prepare(`${OPEN} AND (${timed ? "due_at <= ? AND" : "ready_at <= ? OR"} due_at <= ?) ORDER BY COALESCE(ready_at, due_at) LIMIT 1`).get(now, now) as NoteRow | undefined;
   if (!n) return null;
   const e = n.every ? parseEvery(n.every) : null, happened = n.ready_at !== null && (n.due_at === null || n.ready_at < n.due_at);
   const why = !n.on_event ? (e ? `This is something you do every ${n.every}.` : "You asked to be woken around now.")

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../src/db.js";
 import { innerSnapshot, innerTick } from "../src/inner-life.js";
-import { claimWake, finishWake, readWhereabouts, recordContact, buildEveryday, addWakeNote, type Whereabouts } from "../src/index.js";
+import { claimWake, finishWake, readWhereabouts, recordContact, buildEveryday, addWakeNote, signalWake, type Whereabouts } from "../src/index.js";
 import { restAfter } from "../src/inner-body.js";
 
 const MIN = 60_000, H = 60 * MIN;
@@ -43,6 +43,39 @@ describe("asleep in the world", () => {
     claimWake(id, c, now, { world: world(asleep) });
     expect(claimWake(id, c, now + H, {}).skip).toBe("asleep");
     expect(claimWake(id, c, now + 11 * H, {}).skip).not.toBe("asleep");
+  });
+});
+
+describe("a sleep without an end", () => {
+  const open = { sleep: { hours: 0, asleep: true } };
+  it("their own reminder wakes them, once, and nothing else of their own accord does", () => {
+    const c = cfg(), now = local(21), id = some(c, now - 10 * H);
+    addWakeNote(id, c, { what: "call Fern", inHours: 2 }, now);
+    addWakeNote(id, c, { what: "say hi", on: "Rowan is home" }, now);
+    signalWake(id, c, "Rowan is home", now + MIN);
+    for (const t of [MIN, H, 119 * MIN]) expect(claimWake(id, c, now + t, { world: world(open) }).skip).toBe("asleep");
+    const w = claimWake(id, c, now + 2 * H, { world: world(open) }).wake!;
+    expect(w.reason).toBe("call Fern"); expect(w.prompt).toMatch(/^You were asleep, and this wakes you\. You asked to be woken around now\. What you wanted: call Fern\./);
+    end(id, c, w.id, now + 121 * MIN);
+    expect(claimWake(id, c, now + 125 * MIN, { world: world(open) }).skip).toBe("asleep");
+  });
+  it("wakes them for it too when the world has been away for an hour", () => {
+    const c = cfg(), now = local(21), id = some(c, now - H);
+    addWakeNote(id, c, { what: "call Fern", inHours: 1 }, now);
+    expect(claimWake(id, c, now, { world: world(open) }).skip).toBe("asleep");
+    expect(claimWake(id, c, now + H, {}).wake?.reason).toBe("call Fern");
+  });
+  it("lasts a night at most, and a new one counts anew", () => {
+    const c = cfg(), now = local(21), id = some(c, now - 10 * H);
+    for (let t = 0; t < 9; t++) expect(claimWake(id, c, now + t * H, { world: world(open) }).skip).toBe("asleep");
+    const w = claimWake(id, c, now + 9 * H, { world: world(open) }).wake!;
+    expect(w).toBeTruthy(); end(id, c, w.id, now + 9 * H + MIN);
+    claimWake(id, c, now + 10 * H, { world: world({ sleep: { hours: 1 } }) });
+    expect(claimWake(id, c, now + 15 * H, { world: world(open) }).skip).toBe("asleep");
+  });
+  it("a sleep that has an end is left alone for longer than that", () => {
+    const c = cfg(), now = local(21), id = some(c, now - 10 * H);
+    for (let t = 0; t < 12; t++) expect(claimWake(id, c, now + t * H, { world: world({ sleep: { hours: 0, asleep: true, minutesLeft: (12 - t) * 60 } }) }).skip).toBe("asleep");
   });
 });
 
@@ -87,6 +120,17 @@ describe("a silent phone", () => {
   it("they know that it is silent", () => {
     const c = cfg(), now = local(12), id = some(c, now);
     expect(buildEveryday(id, c, { session: "s", private: true, world: world({ phone: { silent: true, until: "7 am", unread: 2 } }) }, now)).toContain("Your phone is silenced until 7 am. 2 texts wait on it.");
+  });
+
+  it("they notice a phone that runs low, once, and one that is dead", () => {
+    const c = cfg(), now = local(12), id = some(c, now), at = (battery: unknown, t: number) => buildEveryday(id, c, { session: "b", private: true, world: world({ phone: { battery } }) }, t);
+    expect(at(80, now)).not.toMatch(/phone/i);
+    expect(at(18, now + 1000)).toContain("Your phone is low on battery.");
+    expect(at(12, now + 2000)).not.toMatch(/phone/i); // told already
+    expect(at(0, now + 3000)).toContain("Your phone is dead, so no text or call reaches you on it until you charge it.");
+    expect(at(60, now + 4000)).not.toMatch(/phone/i);
+    expect(at("0", now + 5000)).not.toMatch(/phone/i); // not a number: nothing is known
+    expect(at(0, now + 6000)).toContain("Your phone is dead");
   });
 });
 

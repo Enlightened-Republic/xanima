@@ -256,9 +256,9 @@ export function claimWake(agentId: string, cfg: Partial<BrainConfig>, now = Date
       const session = together ? outNow(db) : null;
       return { wake: record(db, { kind: "world", key: said.key, reason: said.reason, urge: 1, line: 0, prompt: said.prompt, chats: [], ...(session ? { session: sessionOf(session) } : {}) }, now, opts.host) };
     }
-    // What they set themselves comes next, at the moment they asked for.
+    // What they set themselves comes next, at the moment they asked for. A sleep that has an end comes first: it keeps until then.
     const enough = (db.prepare("SELECT COUNT(*) AS n FROM inner_wakes WHERE kind = 'note' AND at > ?").get(now - HOUR) as { n: number }).n >= NOTE_WAKES_PER_HOUR;
-    const own = capped || enough || c.contactOnly || body.asleep ? null : dueNote(db, now);
+    const own = capped || enough || c.contactOnly || (body.asleep && !body.open) ? null : dueNote(db, now, body.asleep);
     if (own) return start(own);
     const call = contact && pickContact(db, contact, now, capped, busy, body);
     if (call) return { wake: record(db, call, now, opts.host) };
@@ -378,9 +378,9 @@ export function recordContact(agentId: string, cfg: Partial<BrainConfig>, alert:
   return contactOn(cfg, agentId) && recordContactDb(getDb(agentId), contactConfig(cfg), alert, now);
 }
 
-function dueNote(db: Database.Database, now: number): Pick | null {
-  const n = takeDueNote(db, now);
-  return n && { kind: "note", key: `note:${n.id}`, reason: n.what, urge: 1, line: 0, prompt: `${n.why} What you wanted: ${noEnd(n.what)}. ${CLOSE}` };
+function dueNote(db: Database.Database, now: number, asleep: boolean): Pick | null {
+  const n = takeDueNote(db, now, asleep);
+  return n && { kind: "note", key: `note:${n.id}`, reason: n.what, urge: 1, line: 0, prompt: `${asleep ? "You were asleep, and this wakes you. " : ""}${n.why} What you wanted: ${noEnd(n.what)}. ${CLOSE}` };
 }
 
 function strongest(db: Database.Database, agentId: string, cfg: Partial<BrainConfig>, c: ResolvedSelfWake, s: InnerSnapshot, lastWakeAt: number, now: number): Pick | null {
