@@ -4,6 +4,12 @@ All notable changes to the Sharpwave TypeScript MCP server.
 
 ## Unreleased
 
+### A sleep without an end (no schema change)
+
+- "Sleep until my reminder at nine" never ended: the world gave that sleep no end (`senses.sleep` without `minutesLeft`), and the brain held the reminder back because they were asleep. Now a note whose time has come wakes them from such a sleep and says so. A sleep that has an end is left alone as before.
+- Such a sleep counts for nine hours at most. After that they are up like anybody else.
+- Tests: `packages/core/test/inner-body.test.ts`.
+
 ### Texts: none is lost, and how old they are (no schema change)
 
 - A wake has room for five things that were said. More than five at once used to count as told all the same, so the oldest texts were never heard. What comes from afar now keeps for the next turn, the oldest text first. Calls for help go before texts, and small talk nearby goes by as before.
